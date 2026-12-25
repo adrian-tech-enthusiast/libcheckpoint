@@ -1,0 +1,714 @@
+/**
+ * @file checkpoint.c
+ * @brief Keeps the finished parts of a long calculation in a file, so that it can go on
+ *   after a stop.
+ */
+
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <allocator.h>
+#include <csv.h>
+#include <filehelper.h>
+#include <logger.h>
+#include <strutils.h>
+#include "../include/checkpoint.h"
+
+/**
+ * What the path of a file that isn't complete yet has at its end.
+ */
+#define CHECKPOINT_NEW_ENDING ".new"
+
+/**
+ * What stands between the name of a value and its text.
+ */
+#define CHECKPOINT_SEPARATOR ": "
+
+/**
+ * The room for a message, and the most characters in one of a path, of a value's name or
+ * text, and of a reason that the system gave.
+ */
+#define CHECKPOINT_MESSAGE_SIZE 1024
+#define CHECKPOINT_PATH_LENGTH 450
+#define CHECKPOINT_NAME_LENGTH 60
+#define CHECKPOINT_TEXT_LENGTH 160
+#define CHECKPOINT_REASON_SIZE 128
+
+/**
+ * The room for the number of a part: a size_t of 64 bits has at most 20 digits.
+ */
+#define CHECKPOINT_NUMBER_SIZE 24
+
+/**
+ * The open file of a run.
+ */
+struct checkpoint {
+
+  /**
+   * The path of the file.
+   *
+   * @var char *path.
+   */
+  char *path;
+
+  /**
+   * The path that it has until its first lines are complete.
+   *
+   * @var char *new_path.
+   */
+  char *new_path;
+
+  /**
+   * The stream; NULL until the file is open.
+   *
+   * @var FILE *stream.
+   */
+  FILE *stream;
+
+  /**
+   * How many parts the run has.
+   *
+   * @var size_t part_count.
+   */
+  size_t part_count;
+
+  /**
+   * For each part, 1 when it is in the file.
+   *
+   * @var unsigned char *is_written.
+   */
+  unsigned char *is_written;
+
+  /**
+   * The most cells of a part.
+   *
+   * @var size_t max_cell_count.
+   */
+  size_t max_cell_count;
+
+  /**
+   * The room for a line: the number of the part, and then its cells.
+   *
+   * @var const char **line.
+   */
+  const char **line;
+
+  /**
+   * 1 when a part couldn't be written. A piece of it can be at the end of the file.
+   *
+   * @var int is_broken.
+   */
+  int is_broken;
+};
+
+/**
+ * Where the parts of a file go while it is read.
+ */
+struct checkpoint_reading {
+
+  /**
+   * The open file, for the numbers of its run.
+   *
+   * @var struct checkpoint *checkpoint.
+   */
+  struct checkpoint *checkpoint;
+
+  /**
+   * The caller's function, which gets the cells.
+   *
+   * @var checkpoint_taker taker.
+   */
+  checkpoint_taker taker;
+
+  /**
+   * What it gets with them.
+   *
+   * @var void *context.
+   */
+  void *context;
+};
+
+/**
+ * Log a reason that is a text of its own.
+ *
+ * @param const char *reason
+ *   The reason.
+ */
+static void log_reason(const char *reason) {
+  logger_log(LOGGER_ERROR, "checkpoint", reason, 0);
+}
+
+/**
+ * Log what failed with a file, and why.
+ *
+ * @param const char *action
+ *   What failed, such as "read".
+ * @param const char *path
+ *   The path of the file.
+ * @param int error_number
+ *   The value of errno after the failure.
+ */
+static void log_system_error(const char *action, const char *path, int error_number) {
+  char reason[CHECKPOINT_REASON_SIZE] = "";
+  errno = error_number;
+  (void)file_error_text(NULL, reason, sizeof(reason)); // A reason that is cut off still helps.
+  char message[CHECKPOINT_MESSAGE_SIZE];
+  const char *shown_path = st_text_end(path, CHECKPOINT_PATH_LENGTH);
+  int length = snprintf(message, sizeof(message), "cannot %s '%s': %s.", action, shown_path, reason);
+  logger_log(LOGGER_ERROR, "checkpoint", message, length);
+}
+
+/**
+ * Tell why a value can't stand in the file.
+ *
+ * @param const struct checkpoint_value *value
+ *   The value.
+ *
+ * @return const char*
+ *   The reason; NULL when the value is right.
+ */
+static const char *check_value(const struct checkpoint_value *value) {
+  if ((value->name == NULL) || (value->text == NULL)) {
+    return "a value of the run has no name or no text.";
+  }
+  int begins_with_digit = (value->name[0] >= '0') && (value->name[0] <= '9');
+  if ((value->name[0] == '\0') || (begins_with_digit != 0)) {
+    return "the name of a value is empty or begins with a digit.";
+  }
+  const char *wrong_character = strpbrk(value->name, ":\n");
+  const char *line_break = strchr(value->text, '\n');
+  if ((wrong_character != NULL) || (line_break != NULL)) {
+    return "a value has a line break, or a colon in its name.";
+  }
+  return NULL;
+}
+
+/**
+ * Tell why a run is refused.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ *
+ * @return const char*
+ *   The reason; NULL when the run is right.
+ */
+static const char *check_run(const struct checkpoint_run *run) {
+  if ((run == NULL) || (run->path == NULL)) {
+    return "there is no run, or it has no path.";
+  }
+  if ((run->values == NULL) || (run->value_count == 0)) {
+    return "the run has no value that tells it from another one.";
+  }
+  if (run->part_count == 0) {
+    return "the run has no parts.";
+  }
+  if (run->max_cell_count == SIZE_MAX) {
+    return "a part has more cells than fit into the memory.";
+  }
+  for (size_t i = 0; i < run->value_count; i++) {
+    const char *reason = check_value(&run->values[i]);
+    if (reason != NULL) {
+      return reason;
+    }
+  }
+  return NULL;
+}
+
+/**
+ * Free the memory of a file. Its stream is closed already, or was never open.
+ *
+ * @param struct checkpoint *checkpoint
+ *   The file.
+ */
+static void free_checkpoint(struct checkpoint *checkpoint) {
+  allocator_free(checkpoint->path);
+  allocator_free(checkpoint->new_path);
+  allocator_free(checkpoint->is_written);
+  allocator_free(checkpoint->line);
+  allocator_free(checkpoint);
+}
+
+/**
+ * Make the path that a file has until its first lines are complete.
+ *
+ * @param const char *path
+ *   The path of the file.
+ *
+ * @return char*
+ *   The path with CHECKPOINT_NEW_ENDING, which the caller frees; NULL when the memory is
+ *   missing.
+ */
+static char *make_new_path(const char *path) {
+  size_t length = strlen(path);
+  char *new_path = allocator_allocate(length + sizeof(CHECKPOINT_NEW_ENDING), 1);
+  if (new_path != NULL) {
+    memcpy(new_path, path, length);
+    memcpy(&new_path[length], CHECKPOINT_NEW_ENDING, sizeof(CHECKPOINT_NEW_ENDING));
+  }
+  return new_path;
+}
+
+/**
+ * Get the memory for a file, and open nothing yet.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ *
+ * @return struct checkpoint*
+ *   The file, which free_checkpoint() frees; NULL when the run is refused or the memory
+ *   is missing, with the reason logged.
+ */
+static struct checkpoint *prepare_checkpoint(const struct checkpoint_run *run) {
+  const char *refusal = check_run(run);
+  if (refusal != NULL) {
+    log_reason(refusal);
+    return NULL;
+  }
+  struct checkpoint *checkpoint = allocator_allocate(1, sizeof(*checkpoint));
+  if (checkpoint == NULL) {
+    log_reason("the memory is missing.");
+    return NULL;
+  }
+  checkpoint->path = st_copy_string(run->path);
+  checkpoint->new_path = make_new_path(run->path);
+  checkpoint->stream = NULL;
+  checkpoint->part_count = run->part_count;
+  checkpoint->is_written = allocator_allocate_zeroed(run->part_count, sizeof(*checkpoint->is_written));
+  checkpoint->max_cell_count = run->max_cell_count;
+  checkpoint->line = allocator_allocate(run->max_cell_count + 1, sizeof(*checkpoint->line));
+  checkpoint->is_broken = 0;
+  int has_paths = (checkpoint->path != NULL) && (checkpoint->new_path != NULL);
+  if ((has_paths == 0) || (checkpoint->is_written == NULL) || (checkpoint->line == NULL)) {
+    log_reason("the memory is missing.");
+    free_checkpoint(checkpoint);
+    return NULL;
+  }
+  return checkpoint;
+}
+
+/**
+ * Write the first lines of a file under another name, and then give it its own: the file
+ * that is there stays complete until the new one is.
+ *
+ * @param struct checkpoint *checkpoint
+ *   The file. Its stream is open afterwards.
+ * @param const char *text
+ *   The lines.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason logged, no new file left, and the earlier
+ *   one as it was.
+ */
+static int start_file(struct checkpoint *checkpoint, const char *text) {
+  FILE *stream = file_overwrite(checkpoint->new_path);
+  if (stream == NULL) {
+    log_system_error("write", checkpoint->new_path, errno);
+    return 1;
+  }
+  size_t length = strlen(text);
+  errno = 0;
+  size_t written_length = fwrite(text, 1, length, stream);
+  int flush_status = fflush(stream);
+  if ((written_length != length) || (flush_status != 0)) {
+    log_system_error("write", checkpoint->new_path, errno);
+    (void)file_close(stream); // Its reason is known already.
+    (void)file_delete(checkpoint->new_path); // The file is of no use, and the next start writes it anew.
+    return 1;
+  }
+  int rename_status = rename(checkpoint->new_path, checkpoint->path);
+  if (rename_status != 0) {
+    log_system_error("write", checkpoint->path, errno);
+    (void)file_close(stream); // The file goes, so nothing can be lost.
+    (void)file_delete(checkpoint->new_path); // As above.
+    return 1;
+  }
+  checkpoint->stream = stream;
+  return 0;
+}
+
+/**
+ * Make the lines at the top of a file.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ *
+ * @return char*
+ *   The lines, which the caller frees; NULL when the memory is missing.
+ */
+static char *make_first_lines(const struct checkpoint_run *run) {
+  size_t size = 1;
+  for (size_t i = 0; i < run->value_count; i++) {
+    size += strlen(run->values[i].name) + strlen(CHECKPOINT_SEPARATOR) + strlen(run->values[i].text) + 1;
+  }
+  char *text = allocator_allocate(size, 1);
+  if (text == NULL) {
+    return NULL;
+  }
+  text[0] = '\0';
+  size_t length = 0;
+  for (size_t i = 0; i < run->value_count; i++) {
+    // The room was counted for exactly these lines.
+    int line_length = snprintf(&text[length], size - length, "%s" CHECKPOINT_SEPARATOR "%s\n", run->values[i].name, run->values[i].text);
+    length += (size_t)line_length;
+  }
+  return text;
+}
+
+/**
+ * Read a file up to its last line end: what follows was cut off when the run was stopped.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param int *error_number_out
+ *   Receives the value of errno when the file can't be read, and otherwise 0.
+ *
+ * @return char*
+ *   The complete lines, which the caller frees; NULL when the file can't be read or has a
+ *   zero byte. Nothing is logged.
+ */
+static char *read_complete_lines(const char *path, int *error_number_out) {
+  size_t length = 0;
+  *error_number_out = 0;
+  char *text = file_read(path, &length);
+  if (text == NULL) {
+    *error_number_out = errno;
+    return NULL;
+  }
+
+  // A zero byte would hide everything behind it.
+  size_t text_length = strlen(text);
+  if (text_length != length) {
+    allocator_free(text);
+    return NULL;
+  }
+  char *last_line_end = strrchr(text, '\n');
+  char *text_end = (last_line_end == NULL) ? text : &last_line_end[1];
+  text_end[0] = '\0';
+  return text;
+}
+
+/**
+ * Log why read_complete_lines() gave nothing.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param int error_number
+ *   What it gave.
+ */
+static void log_read_error(const char *path, int error_number) {
+  if (error_number != 0) {
+    log_system_error("read", path, error_number);
+    return;
+  }
+  char message[CHECKPOINT_MESSAGE_SIZE];
+  const char *shown_path = st_text_end(path, CHECKPOINT_PATH_LENGTH);
+  int length = snprintf(message, sizeof(message), "'%s' isn't the file of a run: it has a zero byte.", shown_path);
+  logger_log(LOGGER_ERROR, "checkpoint", message, length);
+}
+
+/**
+ * Compare a line at the top of a file with a value of the run.
+ *
+ * @param const struct checkpoint_value *value
+ *   The value.
+ * @param const char *line
+ *   The line, and everything behind it.
+ * @param const char *path
+ *   The path of the file, for the message.
+ *
+ * @return int
+ *   0 when they are the same; otherwise 1, with the difference logged.
+ */
+static int compare_value(const struct checkpoint_value *value, const char *line, const char *path) {
+  char message[CHECKPOINT_MESSAGE_SIZE];
+  const char *shown_path = st_text_end(path, CHECKPOINT_PATH_LENGTH);
+  size_t name_length = strlen(value->name);
+  size_t separator_length = strlen(CHECKPOINT_SEPARATOR);
+  int has_name = (strncmp(line, value->name, name_length) == 0);
+  if ((has_name == 0) || (strncmp(&line[name_length], CHECKPOINT_SEPARATOR, separator_length) != 0)) {
+    int length = snprintf(message, sizeof(message), "'%s' is from another run: it has no value '%.*s' at this place.", shown_path, CHECKPOINT_NAME_LENGTH, value->name);
+    logger_log(LOGGER_ERROR, "checkpoint", message, length);
+    return 1;
+  }
+  const char *text = &line[name_length + separator_length];
+  size_t text_length = strcspn(text, "\n");
+  size_t expected_length = strlen(value->text);
+  if ((text_length == expected_length) && (strncmp(text, value->text, text_length) == 0)) {
+    return 0;
+  }
+  int shown_length = (text_length < CHECKPOINT_TEXT_LENGTH) ? (int)text_length : CHECKPOINT_TEXT_LENGTH;
+  int length = snprintf(message, sizeof(message), "'%s' is from another run: its '%.*s' is '%.*s', and not '%.*s'.", shown_path, CHECKPOINT_NAME_LENGTH, value->name, shown_length, text, CHECKPOINT_TEXT_LENGTH, value->text);
+  logger_log(LOGGER_ERROR, "checkpoint", message, length);
+  return 1;
+}
+
+/**
+ * Take a part from its line in the file.
+ *
+ * @param const struct checkpoint_reading *reading
+ *   Where the part goes.
+ * @param const struct csv_record *record
+ *   The line's cells; NULL when it couldn't be read.
+ *
+ * @return const char*
+ *   NULL on success; otherwise what is wrong with the line, for a message.
+ */
+static const char *take_part(const struct checkpoint_reading *reading, const struct csv_record *record) {
+  struct checkpoint *checkpoint = reading->checkpoint;
+  if (record == NULL) {
+    return "isn't one of comma-separated values, or the memory is missing";
+  }
+  size_t part = 0;
+  int has_number = (record->field_count > 0) && (st_parse_size(record->fields[0], record->lengths[0], &part) == 0);
+  if (has_number == 0) {
+    return "doesn't begin with the number of a part";
+  }
+  if (part >= checkpoint->part_count) {
+    return "has a part that the run doesn't have";
+  }
+  if (checkpoint->is_written[part] != 0) {
+    return "has a part for the second time";
+  }
+  size_t cell_count = record->field_count - 1;
+  if (cell_count > checkpoint->max_cell_count) {
+    return "has more cells than a part of the run";
+  }
+  int take_status = reading->taker(part, &record->fields[1], cell_count, reading->context);
+  if (take_status != 0) {
+    return "has cells that the run can't have written";
+  }
+  checkpoint->is_written[part] = 1;
+  return NULL;
+}
+
+/**
+ * Compare the values at the top of a file with those of the run, and take its parts.
+ *
+ * @param const struct checkpoint_reading *reading
+ *   Where the parts go.
+ * @param const struct checkpoint_run *run
+ *   The run.
+ * @param const char *text
+ *   The complete lines of the file.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason logged.
+ */
+static int take_lines(const struct checkpoint_reading *reading, const struct checkpoint_run *run, const char *text) {
+  const char *line = text;
+  for (size_t i = 0; i < run->value_count; i++) {
+    int compare_status = compare_value(&run->values[i], line, run->path);
+    if (compare_status != 0) {
+      return 1;
+    }
+    line = &line[strcspn(line, "\n") + 1];
+  }
+  size_t line_number = run->value_count;
+  while (line[0] != '\0') {
+    line_number++;
+    size_t length = strcspn(line, "\n");
+    struct csv_record *record = csv_parse_record(line, length, NULL);
+    const char *wrong_thing = take_part(reading, record);
+    csv_record_destroy(record);
+    if (wrong_thing != NULL) {
+      char message[CHECKPOINT_MESSAGE_SIZE];
+      const char *shown_path = st_text_end(run->path, CHECKPOINT_PATH_LENGTH);
+      int message_length = snprintf(message, sizeof(message), "cannot go on with '%s': its line %zu %s.", shown_path, line_number, wrong_thing);
+      logger_log(LOGGER_ERROR, "checkpoint", message, message_length);
+      return 1;
+    }
+    line = &line[length + 1];
+  }
+  return 0;
+}
+
+/**
+ * Tell why a part can't be added.
+ *
+ * @param const struct checkpoint *checkpoint
+ *   The open file.
+ * @param size_t part
+ *   The number of the part.
+ * @param const char *const *cells
+ *   Its cells.
+ * @param size_t cell_count
+ *   How many there are.
+ *
+ * @return const char*
+ *   The reason; NULL when the part is right.
+ */
+static const char *check_part(const struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count) {
+  if (part >= checkpoint->part_count) {
+    return "the run doesn't have the part that was added.";
+  }
+  if (checkpoint->is_written[part] != 0) {
+    return "a part was added for the second time.";
+  }
+  if (cell_count > checkpoint->max_cell_count) {
+    return "a part has more cells than the run allows.";
+  }
+  if ((cells == NULL) && (cell_count > 0)) {
+    return "a part has no cells, but a number of them.";
+  }
+  for (size_t i = 0; i < cell_count; i++) {
+    if (cells[i] == NULL) {
+      return "a cell of a part is missing.";
+    }
+    const char *line_break = strchr(cells[i], '\n');
+    if (line_break != NULL) {
+      return "a cell of a part has a line break.";
+    }
+  }
+  return NULL;
+}
+
+/** {@inheritdoc} */
+enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out) {
+  if ((path == NULL) || (part_count_out == NULL)) {
+    log_reason("checkpoint_count() needs a path and a place for its answer.");
+    return CHECKPOINT_FAILURE;
+  }
+  int error_number = 0;
+  char *text = read_complete_lines(path, &error_number);
+  if (text == NULL) {
+    if (error_number == ENOENT) {
+      return CHECKPOINT_NONE;
+    }
+    log_read_error(path, error_number);
+    return CHECKPOINT_FAILURE;
+  }
+
+  // The line of a part begins with a digit, and that of a value doesn't.
+  size_t count = 0;
+  const char *line = text;
+  while (line[0] != '\0') {
+    if ((line[0] >= '0') && (line[0] <= '9')) {
+      count++;
+    }
+    line = &line[strcspn(line, "\n") + 1];
+  }
+  allocator_free(text);
+  *part_count_out = count;
+  return CHECKPOINT_STOPPED;
+}
+
+/** {@inheritdoc} */
+struct checkpoint *checkpoint_create(const struct checkpoint_run *run) {
+  struct checkpoint *checkpoint = prepare_checkpoint(run);
+  if (checkpoint == NULL) {
+    return NULL;
+  }
+  char *text = make_first_lines(run);
+  if (text == NULL) {
+    log_reason("the memory is missing.");
+    free_checkpoint(checkpoint);
+    return NULL;
+  }
+  int start_status = start_file(checkpoint, text);
+  allocator_free(text);
+  if (start_status != 0) {
+    free_checkpoint(checkpoint);
+    return NULL;
+  }
+  return checkpoint;
+}
+
+/** {@inheritdoc} */
+struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context, int *is_finished) {
+  if ((taker == NULL) || (is_finished == NULL)) {
+    log_reason("checkpoint_resume() needs a function and a place for the parts.");
+    return NULL;
+  }
+  const char *refusal = check_run(run);
+  if (refusal != NULL) {
+    log_reason(refusal);
+    return NULL;
+  }
+  for (size_t i = 0; i < run->part_count; i++) {
+    is_finished[i] = 0;
+  }
+  struct checkpoint *checkpoint = prepare_checkpoint(run);
+  if (checkpoint == NULL) {
+    return NULL;
+  }
+  int error_number = 0;
+  int status = 1;
+  char *text = read_complete_lines(run->path, &error_number);
+  if (text == NULL) {
+    log_read_error(run->path, error_number);
+  } else {
+    const struct checkpoint_reading reading = {.checkpoint = checkpoint, .taker = taker, .context = context};
+    status = take_lines(&reading, run, text);
+  }
+  if (status == 0) {
+    status = start_file(checkpoint, text);
+  }
+  allocator_free(text);
+  if (status != 0) {
+    free_checkpoint(checkpoint);
+    return NULL;
+  }
+  for (size_t i = 0; i < run->part_count; i++) {
+    is_finished[i] = checkpoint->is_written[i];
+  }
+  return checkpoint;
+}
+
+/** {@inheritdoc} */
+int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count) {
+  if (checkpoint == NULL) {
+    log_reason("checkpoint_add() needs an open file.");
+    return 1;
+  }
+  if (checkpoint->is_broken != 0) {
+    return 1;
+  }
+  const char *refusal = check_part(checkpoint, part, cells, cell_count);
+  if (refusal != NULL) {
+    log_reason(refusal);
+    return 1;
+  }
+  char number[CHECKPOINT_NUMBER_SIZE];
+  (void)snprintf(number, sizeof(number), "%zu", part); // The room fits every number.
+  checkpoint->line[0] = number;
+  for (size_t i = 0; i < cell_count; i++) {
+    checkpoint->line[i + 1] = cells[i];
+  }
+  errno = 0;
+  int status = csv_write_record(checkpoint->stream, NULL, checkpoint->line, cell_count + 1);
+  if (status == 0) {
+    status = fflush(checkpoint->stream);
+  }
+  if (status != 0) {
+    log_system_error("write", checkpoint->path, errno);
+    checkpoint->is_broken = 1;
+    return 1;
+  }
+  checkpoint->is_written[part] = 1;
+  return 0;
+}
+
+/** {@inheritdoc} */
+int checkpoint_close(struct checkpoint *checkpoint, int is_complete) {
+  if (checkpoint == NULL) {
+    return 0;
+  }
+  errno = 0;
+  int close_status = file_close(checkpoint->stream);
+  int status = 0;
+  if (is_complete != 0) {
+    // Nobody needs the parts any more, so it doesn't matter how the file was closed.
+    status = file_delete(checkpoint->path);
+    if (status != 0) {
+      log_system_error("delete", checkpoint->path, errno);
+    }
+  } else if ((close_status != 0) && (checkpoint->is_broken == 0)) {
+    log_system_error("write", checkpoint->path, errno);
+    status = 1;
+  } else {
+    // The file has every part that checkpoint_add() has taken.
+  }
+  free_checkpoint(checkpoint);
+  return status;
+}
