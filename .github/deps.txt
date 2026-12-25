@@ -3,7 +3,7 @@ liballocator v1.4.0 public
 libstatemachine v1.0.0 public
 libstr v4.2.0 public
 liblogger v1.0.0 public
-libfile v2.1.0 public
+libfile v2.2.0 public
 libcsv v1.1.0 public
 libprng v2.1.0 public tests
 libtest v1.3.0 public tests

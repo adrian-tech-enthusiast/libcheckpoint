@@ -343,92 +343,164 @@ static int check_refused_parts(void) {
 }
 
 /**
+ * A file that was cut off.
+ */
+struct cut_file {
+
+  /**
+   * Its bytes.
+   *
+   * @var char bytes[TEXT_SIZE].
+   */
+  char bytes[TEXT_SIZE];
+
+  /**
+   * How many there are, with the zeros at the end.
+   *
+   * @var size_t length.
+   */
+  size_t length;
+};
+
+/**
  * Check a file that was cut off inside its first lines: it is refused, and stays.
  *
- * @param const char *cut
- *   The text of the file.
+ * @param const struct cut_file *cut
+ *   The file.
  *
  * @return int
  *   0 when it is right; otherwise 1.
  */
-static int check_cut_first_lines(const char *cut) {
-  const char *missing_name = (strchr(cut, '\n') == NULL) ? "seed" : "input";
+static int check_cut_first_lines(const struct cut_file *cut) {
+  const char *missing_name = (strchr(cut->bytes, '\n') == NULL) ? "seed" : "input";
   char expected[MESSAGES_SIZE];
   (void)snprintf(expected, sizeof(expected), MESSAGE_START "'" TEST_PATH "' is from another run: it has no value '%s' at this place.\n", missing_name);
   struct taken_parts parts = {.count = 0};
-  int wrong_count = test_files_write(cut);
+  int wrong_count = test_files_write_bytes(cut->bytes, cut->length);
   wrong_count += kept_messages_start();
   wrong_count += (checkpoint_resume(&test_run, take_part, &parts, parts.is_finished) != NULL);
   wrong_count += (kept_messages_are(expected) == 0);
-  wrong_count += (test_files_are(cut) == 0);
+  wrong_count += (test_files_are_bytes(cut->bytes, cut->length) == 0);
   return (wrong_count == 0) ? 0 : 1;
 }
 
 /**
- * Check a file that was cut off behind its first lines: the run goes on with the parts
- * whose line end is there, and a new part stands behind them.
+ * Compare what came from a cut file with the lines that are complete in it.
  *
- * @param const char *cut
- *   The text of the file.
+ * @param const struct taken_parts *parts
+ *   What came.
+ * @param size_t line_count
+ *   How many of THREE_PARTS are complete.
+ * @param const char *new_cells
+ *   The cells of part 2, which was added later, as take_part() keeps them; NULL when it
+ *   isn't there.
+ *
+ * @return int
+ *   0 when each complete part came, and no other one; otherwise 1.
+ */
+static int compare_parts(const struct taken_parts *parts, size_t line_count, const char *new_cells) {
+  static const size_t numbers[] = {3, 0, 4};
+  static const char *const kept_cells[] = {"d=1|-0.5|", "a, b|0.25|", "c|1e-300|"};
+  int expected_marks[PART_COUNT] = {0};
+  int wrong_count = 0;
+  for (size_t i = 0; i < line_count; i++) {
+    expected_marks[numbers[i]] = 1;
+    wrong_count += (strcmp(parts->cells[numbers[i]], kept_cells[i]) != 0);
+  }
+  size_t expected_count = line_count;
+  if (new_cells != NULL) {
+    expected_marks[2] = 1;
+    expected_count++;
+    wrong_count += (strcmp(parts->cells[2], new_cells) != 0);
+  }
+  wrong_count += (memcmp(parts->is_finished, expected_marks, sizeof(expected_marks)) != 0);
+  wrong_count += (parts->count != expected_count);
+  return (wrong_count == 0) ? 0 : 1;
+}
+
+/**
+ * Check a file that was cut off behind its first lines. The run goes on with the parts
+ * whose line end is there, in the same file. A new part takes the place of the piece that
+ * was cut off, and what is left of the piece doesn't matter when the run goes on again.
+ *
+ * @param const struct cut_file *cut
+ *   The file.
+ * @param const char *new_cell
+ *   The only cell of the new part.
  *
  * @return int
  *   0 when it is right; otherwise 1.
  */
-static int check_cut_parts(const char *cut) {
-  static const size_t numbers[] = {3, 0, 4};
-  static const char *const kept_cells[] = {"d=1|-0.5|", "a, b|0.25|", "c|1e-300|"};
-  static const char *const new_cells[] = {"e", "2"};
-  int wrong_count = test_files_write(cut);
-  size_t counted = 99;
-  wrong_count += (checkpoint_count(TEST_PATH, &counted) != CHECKPOINT_STOPPED);
-  struct taken_parts parts = {.count = 0};
-  struct checkpoint *checkpoint = checkpoint_resume(&test_run, take_part, &parts, parts.is_finished);
-
-  // The parts that are complete come in their order, and no other one is marked.
-  const char *line = &cut[strlen(FIRST_LINES)];
-  int expected_marks[PART_COUNT] = {0};
-  size_t part_count = 0;
-  for (const char *line_end = strchr(line, '\n'); line_end != NULL; line_end = strchr(line, '\n')) {
-    size_t part = numbers[part_count];
-    expected_marks[part] = 1;
-    wrong_count += (strcmp(parts.cells[part], kept_cells[part_count]) != 0);
-    part_count++;
-    line = &line_end[1];
+static int check_cut_parts(const struct cut_file *cut, const char *new_cell) {
+  size_t line_count = 0;
+  size_t complete_length = strlen(FIRST_LINES);
+  for (const char *line_end = strchr(&cut->bytes[complete_length], '\n'); line_end != NULL; line_end = strchr(&line_end[1], '\n')) {
+    complete_length = (size_t)(&line_end[1] - cut->bytes);
+    line_count++;
   }
-  wrong_count += (memcmp(parts.is_finished, expected_marks, sizeof(expected_marks)) != 0);
-  wrong_count += (parts.count != part_count) || (counted != part_count);
-  static const char new_line[] = "2,e,2\n";
-  char expected[TEXT_SIZE];
-  size_t complete_length = (size_t)(line - cut);
-  memcpy(expected, cut, complete_length);
-  memcpy(&expected[complete_length], new_line, sizeof(new_line));
-  wrong_count += checkpoint_add(checkpoint, 2, new_cells, CELL_LIMIT);
-  wrong_count += (test_files_are(expected) == 0);
+  char new_line[CELLS_SIZE];
+  size_t new_length = (size_t)snprintf(new_line, sizeof(new_line), "2,%s\n", new_cell);
+  char kept_cell[CELLS_SIZE];
+  (void)snprintf(kept_cell, sizeof(kept_cell), "%s|", new_cell);
+  struct cut_file expected = *cut;
+  memcpy(&expected.bytes[complete_length], new_line, new_length);
+  expected.length = (complete_length + new_length > cut->length) ? (complete_length + new_length) : cut->length;
+
+  struct stat before = {.st_ino = 0};
+  struct stat after = {.st_ino = 0};
+  size_t counted = 99;
+  struct taken_parts parts = {.count = 0};
+  int wrong_count = test_files_write_bytes(cut->bytes, cut->length);
+  wrong_count += (stat(TEST_PATH, &before) != 0);
+  wrong_count += (checkpoint_count(TEST_PATH, &counted) != CHECKPOINT_STOPPED) || (counted != line_count);
+  struct checkpoint *checkpoint = checkpoint_resume(&test_run, take_part, &parts, parts.is_finished);
+  wrong_count += compare_parts(&parts, line_count, NULL);
+  wrong_count += (test_files_are_bytes(cut->bytes, cut->length) == 0);
+  wrong_count += checkpoint_add(checkpoint, 2, &new_cell, 1);
+  wrong_count += (test_files_are_bytes(expected.bytes, expected.length) == 0);
   wrong_count += checkpoint_close(checkpoint, 0);
+  wrong_count += (stat(TEST_PATH, &after) != 0) || (after.st_ino != before.st_ino);
+
+  struct taken_parts next_parts = {.count = 0};
+  checkpoint = checkpoint_resume(&test_run, take_part, &next_parts, next_parts.is_finished);
+  wrong_count += compare_parts(&next_parts, line_count, kept_cell);
+  wrong_count += checkpoint_close(checkpoint, 0);
+  wrong_count += (test_files_are_bytes(expected.bytes, expected.length) == 0);
   return (wrong_count == 0) ? 0 : 1;
 }
 
 /**
  * Check a file that was cut off after each of its bytes, also where a cut number can still
- * be read.
+ * be read: as it is, and with the zeros behind it that a power failure can leave. The new
+ * part is once shorter and once longer than every piece.
  *
  * @return int
  *   The number of failed checks.
  */
 static int check_cut_files(void) {
   static const char whole[] = FIRST_LINES THREE_PARTS;
+  static const char *const new_cells[] = {"", "a cell that is longer than every piece"};
+  static const size_t zero_counts[] = {0, 1, 20};
   size_t first_length = strlen(FIRST_LINES);
   int wrong_count = 0;
   for (size_t length = 0; length < sizeof(whole); length++) {
-    char cut[sizeof(whole)];
-    (void)snprintf(cut, sizeof(cut), "%.*s", (int)length, whole);
-    int is_wrong = (length < first_length) ? check_cut_first_lines(cut) : check_cut_parts(cut);
-    if (is_wrong != 0) {
-      printf("The file that is cut after %zu bytes is wrong.\n", length);
-      wrong_count++;
+    for (size_t i = 0; i < (sizeof(zero_counts) / sizeof(zero_counts[0])); i++) {
+      struct cut_file cut = {.length = length + zero_counts[i]};
+      memcpy(cut.bytes, whole, length);
+      int is_wrong = 0;
+      if (length < first_length) {
+        is_wrong = check_cut_first_lines(&cut);
+      } else {
+        is_wrong = check_cut_parts(&cut, new_cells[0]);
+        is_wrong += check_cut_parts(&cut, new_cells[1]);
+      }
+      if (is_wrong != 0) {
+        printf("The file that is cut after %zu bytes, with %zu zeros behind it, is wrong.\n", length, zero_counts[i]);
+        wrong_count++;
+      }
     }
   }
-  return unit_test_report("checkpoint_resume()", wrong_count == 0, "a file that is cut after each of its bytes");
+  return unit_test_report("checkpoint_resume()", wrong_count == 0, "a file that is cut after each of its bytes, with and without zeros behind it");
 }
 
 /**
@@ -565,26 +637,43 @@ static int refuse_file(enum checkpoint_status expected_status) {
 }
 
 /**
- * Check a file with a zero byte, which would hide the parts behind it.
+ * Check a file with something behind a zero byte, which would hide it: no stop leaves that.
+ *
+ * @param const char *bytes
+ *   The bytes of the file.
+ * @param size_t length
+ *   How many there are.
+ * @param const char *name
+ *   What stands behind the zero byte.
  *
  * @return int
  *   The number of failed checks.
  */
-static int check_zero_byte(void) {
-  static const char text[] = FIRST_LINES "0,a,1\n\0001,a,1\n";
+static int check_zero_byte(const char *bytes, size_t length, const char *name) {
   static const char message[] = MESSAGE_START "'" TEST_PATH "' isn't the file of a run: it has a zero byte.\n";
   char expected[MESSAGES_SIZE];
   (void)snprintf(expected, sizeof(expected), "%s%s", message, message);
-  FILE *stream = fopen(TEST_PATH, "wb");
-  if (stream == NULL) {
-    return unit_test_report("fopen()", 0, "the file of the test");
-  }
-  int wrong_count = (fwrite(text, 1, sizeof(text) - 1, stream) != (sizeof(text) - 1));
-  wrong_count += (fclose(stream) != 0);
+  int wrong_count = test_files_write_bytes(bytes, length);
   wrong_count += kept_messages_start();
   wrong_count += refuse_file(CHECKPOINT_FAILURE);
   wrong_count += (kept_messages_are(expected) == 0);
-  return test_files_report("checkpoint_count() and checkpoint_resume()", wrong_count, FIRST_LINES "0,a,1\n", "a zero byte");
+  wrong_count += (test_files_are_bytes(bytes, length) == 0);
+  return unit_test_report("checkpoint_count() and checkpoint_resume()", wrong_count == 0, name);
+}
+
+/**
+ * Check the zero bytes that no stop leaves.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_zero_bytes(void) {
+  static const char part_behind[] = FIRST_LINES "0,a,1\n\0001,a,1\n";
+  static const char piece_behind[] = FIRST_LINES "0,a,1\n1,\0a";
+  static const char zeros_behind[] = FIRST_LINES "0,a,1\n1,\0a\0\0";
+  int failures = check_zero_byte(part_behind, sizeof(part_behind) - 1, "a zero byte in front of a part");
+  failures += check_zero_byte(piece_behind, sizeof(piece_behind) - 1, "a zero byte in the piece that was cut off");
+  return failures + check_zero_byte(zeros_behind, sizeof(zeros_behind) - 1, "a zero byte in the piece, and zeros at the end");
 }
 
 /**
@@ -668,15 +757,53 @@ static int check_failed_starts(void) {
   wrong_count += (checkpoint_create(&long_run) != NULL);
   wrong_count += (kept_messages_are(full_disk) == 0);
   failures += test_files_report("checkpoint_create()", wrong_count, FIRST_LINES THREE_PARTS, "a full disk in the middle of a value");
+  return failures;
+}
 
+/**
+ * Check a file that can be read, but not be changed: one without the permission, and a
+ * pipe, which has no place to go to. No part is marked.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_unwritable_files(void) {
   static const int no_marks[PART_COUNT] = {0};
+  static const char text[] = FIRST_LINES THREE_PARTS;
   struct taken_parts parts = {.count = 0};
-  wrong_count = (symlink("/dev/full", TEST_NEW_PATH) != 0);
+  char path[CELLS_SIZE];
+  char expected[MESSAGES_SIZE];
+  int descriptors[2] = {-1, -1};
+  int pipe_status = pipe(descriptors);
+  if (pipe_status != 0) {
+    return unit_test_report("pipe()", 0, "the pipe of the test");
+  }
+  int wrong_count = (write(descriptors[1], text, sizeof(text) - 1) != (ssize_t)(sizeof(text) - 1));
+  wrong_count += (close(descriptors[1]) != 0); // Otherwise the pipe has no end.
+  (void)snprintf(path, sizeof(path), "/proc/self/fd/%d", descriptors[0]);
+  (void)snprintf(expected, sizeof(expected), MESSAGE_START "cannot write '%s': Illegal seek.\n", path);
+  struct checkpoint_run pipe_run = test_run;
+  pipe_run.path = path;
+  wrong_count += kept_messages_start();
+  wrong_count += (checkpoint_resume(&pipe_run, take_part, &parts, parts.is_finished) != NULL);
+  wrong_count += (kept_messages_are(expected) == 0);
+  wrong_count += (memcmp(parts.is_finished, no_marks, sizeof(no_marks)) != 0);
+  wrong_count += (close(descriptors[0]) != 0);
+  int failures = unit_test_report("checkpoint_resume()", wrong_count == 0, "a pipe");
+
+  // The administrator may write everywhere.
+  uid_t user = geteuid();
+  if (user == 0) {
+    return failures + unit_test_report("checkpoint_resume()", 1, "a check is skipped, because no file is closed for the administrator");
+  }
+  wrong_count = test_files_write(text);
+  wrong_count += (chmod(TEST_PATH, S_IRUSR) != 0);
   wrong_count += kept_messages_start();
   wrong_count += (checkpoint_resume(&test_run, take_part, &parts, parts.is_finished) != NULL);
-  wrong_count += (kept_messages_are(full_disk) == 0);
+  wrong_count += (kept_messages_are(MESSAGE_START "cannot write '" TEST_PATH "': Permission denied.\n") == 0);
   wrong_count += (memcmp(parts.is_finished, no_marks, sizeof(no_marks)) != 0);
-  return failures + test_files_report("checkpoint_resume()", wrong_count, FIRST_LINES THREE_PARTS, "a full disk leaves the file, and marks no part");
+  wrong_count += (chmod(TEST_PATH, S_IRUSR | S_IWUSR) != 0);
+  return failures + test_files_report("checkpoint_resume()", wrong_count, text, "a file that may not be written");
 }
 
 /**
@@ -767,6 +894,34 @@ static int check_disk_that_fills(const char *second_cell) {
 }
 
 /**
+ * Check a disk that is full when a run goes on: the run begins, its next part can't be
+ * written, and the file is as it was, with the piece that was cut off.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_full_disk_later(void) {
+  static const char *const cells[] = {"a", "1"};
+  static const char text[] = FIRST_LINES THREE_PARTS "1,0.0031";
+  struct taken_parts parts = {.count = 0};
+  int wrong_count = test_files_write(text);
+  struct checkpoint *checkpoint = checkpoint_resume(&test_run, take_part, &parts, parts.is_finished);
+  int descriptor = find_descriptor(TEST_PATH);
+  int kept_descriptor = (descriptor < 0) ? -1 : fill_disk(descriptor);
+  if (kept_descriptor < 0) {
+    (void)checkpoint_close(checkpoint, 0); // The test has failed already.
+    return unit_test_report("dup()", 0, "the full disk of the test");
+  }
+  wrong_count += (parts.count != 3);
+  wrong_count += kept_messages_start();
+  wrong_count += (checkpoint_add(checkpoint, 1, cells, CELL_LIMIT) != 1);
+  empty_disk(descriptor, kept_descriptor);
+  wrong_count += checkpoint_close(checkpoint, 0);
+  wrong_count += (kept_messages_are(MESSAGE_START "cannot write '" TEST_PATH "': No space left on device.\n") == 0);
+  return test_files_report("checkpoint_resume()", wrong_count, text, "a full disk doesn't keep a run from going on, and changes nothing");
+}
+
+/**
  * Check a file that can't be closed, and one that can't be deleted.
  *
  * @return int
@@ -803,12 +958,14 @@ int run_checkpoint_unit_tests(void) {
   failures += check_cut_files();
   failures += check_refused_files();
   failures += check_long_values();
-  failures += check_zero_byte();
+  failures += check_zero_bytes();
   failures += check_counts();
   failures += check_unreadable_files();
   failures += check_failed_starts();
   failures += check_disk_that_fills("1");
   failures += check_disk_that_fills(long_cell);
+  failures += check_full_disk_later();
+  failures += check_unwritable_files();
   failures += check_failed_closes();
   return (failures == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

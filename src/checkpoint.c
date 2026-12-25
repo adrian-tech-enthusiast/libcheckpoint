@@ -53,13 +53,6 @@ struct checkpoint {
   char *path;
 
   /**
-   * The path that it has until its first lines are complete.
-   *
-   * @var char *new_path.
-   */
-  char *new_path;
-
-  /**
    * The stream; NULL until the file is open.
    *
    * @var FILE *stream.
@@ -223,7 +216,6 @@ static const char *check_run(const struct checkpoint_run *run) {
  */
 static void free_checkpoint(struct checkpoint *checkpoint) {
   allocator_free(checkpoint->path);
-  allocator_free(checkpoint->new_path);
   allocator_free(checkpoint->is_written);
   allocator_free(checkpoint->line);
   allocator_free(checkpoint);
@@ -271,20 +263,49 @@ static struct checkpoint *prepare_checkpoint(const struct checkpoint_run *run) {
     return NULL;
   }
   checkpoint->path = st_copy_string(run->path);
-  checkpoint->new_path = make_new_path(run->path);
   checkpoint->stream = NULL;
   checkpoint->part_count = run->part_count;
   checkpoint->is_written = allocator_allocate_zeroed(run->part_count, sizeof(*checkpoint->is_written));
   checkpoint->max_cell_count = run->max_cell_count;
   checkpoint->line = allocator_allocate(run->max_cell_count + 1, sizeof(*checkpoint->line));
   checkpoint->is_broken = 0;
-  int has_paths = (checkpoint->path != NULL) && (checkpoint->new_path != NULL);
-  if ((has_paths == 0) || (checkpoint->is_written == NULL) || (checkpoint->line == NULL)) {
+  if ((checkpoint->path == NULL) || (checkpoint->is_written == NULL) || (checkpoint->line == NULL)) {
     log_reason("the memory is missing.");
     free_checkpoint(checkpoint);
     return NULL;
   }
   return checkpoint;
+}
+
+/**
+ * Write the first lines of a new file.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param const char *text
+ *   The lines.
+ *
+ * @return FILE*
+ *   The open file, which the caller closes. NULL when it can't be written, with the reason
+ *   logged, and no file left.
+ */
+static FILE *write_first_lines(const char *path, const char *text) {
+  FILE *stream = file_overwrite(path);
+  if (stream == NULL) {
+    log_system_error("write", path, errno);
+    return NULL;
+  }
+  size_t length = strlen(text);
+  errno = 0;
+  size_t written_length = fwrite(text, 1, length, stream);
+  int flush_status = fflush(stream);
+  if ((written_length != length) || (flush_status != 0)) {
+    log_system_error("write", path, errno);
+    (void)file_close(stream); // Its reason is known already.
+    (void)file_delete(path); // The file is of no use, and the next start writes it anew.
+    return NULL;
+  }
+  return stream;
 }
 
 /**
@@ -301,26 +322,56 @@ static struct checkpoint *prepare_checkpoint(const struct checkpoint_run *run) {
  *   one as it was.
  */
 static int start_file(struct checkpoint *checkpoint, const char *text) {
-  FILE *stream = file_overwrite(checkpoint->new_path);
+  char *new_path = make_new_path(checkpoint->path);
+  if (new_path == NULL) {
+    log_reason("the memory is missing.");
+    return 1;
+  }
+  FILE *stream = write_first_lines(new_path, text);
+  int status = (stream == NULL) ? 1 : 0;
+  if (status == 0) {
+    status = rename(new_path, checkpoint->path);
+    if (status != 0) {
+      log_system_error("write", checkpoint->path, errno);
+      (void)file_close(stream); // The file goes, so nothing can be lost.
+      (void)file_delete(new_path); // The next start writes it anew.
+    }
+  }
+  allocator_free(new_path);
+  if (status != 0) {
+    return 1;
+  }
+  checkpoint->stream = stream;
+  return 0;
+}
+
+/**
+ * Open the file of a run that was stopped, so that the next part stands behind the last
+ * complete one. Nothing is written yet.
+ *
+ * A piece that was cut off stays until new lines take its place. What is left of it behind
+ * them has no line end, so it is left out the next time too.
+ *
+ * @param struct checkpoint *checkpoint
+ *   The file. Its stream is open afterwards.
+ * @param size_t length
+ *   The length of its complete lines.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason logged.
+ */
+static int continue_file(struct checkpoint *checkpoint, size_t length) {
+  FILE *stream = file_update(checkpoint->path);
   if (stream == NULL) {
-    log_system_error("write", checkpoint->new_path, errno);
-    return 1;
-  }
-  size_t length = strlen(text);
-  errno = 0;
-  size_t written_length = fwrite(text, 1, length, stream);
-  int flush_status = fflush(stream);
-  if ((written_length != length) || (flush_status != 0)) {
-    log_system_error("write", checkpoint->new_path, errno);
-    (void)file_close(stream); // Its reason is known already.
-    (void)file_delete(checkpoint->new_path); // The file is of no use, and the next start writes it anew.
-    return 1;
-  }
-  int rename_status = rename(checkpoint->new_path, checkpoint->path);
-  if (rename_status != 0) {
     log_system_error("write", checkpoint->path, errno);
-    (void)file_close(stream); // The file goes, so nothing can be lost.
-    (void)file_delete(checkpoint->new_path); // As above.
+    return 1;
+  }
+
+  // The lines are in the memory, and no block there is longer than a long can say.
+  int seek_status = fseek(stream, (long)length, SEEK_SET);
+  if (seek_status != 0) {
+    log_system_error("write", checkpoint->path, errno);
+    (void)file_close(stream); // Nothing was written.
     return 1;
   }
   checkpoint->stream = stream;
@@ -357,6 +408,8 @@ static char *make_first_lines(const struct checkpoint_run *run) {
 
 /**
  * Read a file up to its last line end: what follows was cut off when the run was stopped.
+ * After a power failure, the file can be longer than what reached the disk, and the rest
+ * reads as zero bytes. They belong to what was cut off.
  *
  * @param const char *path
  *   The path of the file.
@@ -364,8 +417,8 @@ static char *make_first_lines(const struct checkpoint_run *run) {
  *   Receives the value of errno when the file can't be read, and otherwise 0.
  *
  * @return char*
- *   The complete lines, which the caller frees; NULL when the file can't be read or has a
- *   zero byte. Nothing is logged.
+ *   The complete lines, which the caller frees; NULL when the file can't be read, or when
+ *   anything else stands behind a zero byte. Nothing is logged.
  */
 static char *read_complete_lines(const char *path, int *error_number_out) {
   size_t length = 0;
@@ -375,8 +428,11 @@ static char *read_complete_lines(const char *path, int *error_number_out) {
     *error_number_out = errno;
     return NULL;
   }
+  while ((length > 0) && (text[length - 1] == '\0')) {
+    length--;
+  }
 
-  // A zero byte would hide everything behind it.
+  // Any other zero byte would hide what stands behind it.
   size_t text_length = strlen(text);
   if (text_length != length) {
     allocator_free(text);
@@ -642,7 +698,8 @@ struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoin
     status = take_lines(&reading, run, text);
   }
   if (status == 0) {
-    status = start_file(checkpoint, text);
+    size_t length = strlen(text);
+    status = continue_file(checkpoint, length);
   }
   allocator_free(text);
   if (status != 0) {

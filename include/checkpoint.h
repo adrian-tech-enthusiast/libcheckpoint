@@ -21,7 +21,11 @@
  *   cut off by a stop, and is left out, also when it could be read.
  * - The end of the program, however it comes, loses no part that checkpoint_add() has
  *   taken. A power failure can lose what the system hasn't written to the disk yet,
- *   which is mostly the last half minute.
+ *   which is mostly the last half minute. The zero bytes that it can leave at the end of
+ *   the file belong to what was cut off.
+ * - A run that goes on uses the same file, and writes nothing before its next part. So a
+ *   second stop loses no more than the first one, and a full disk doesn't keep a run from
+ *   going on.
  * - A file of another run is refused, and stays as it was.
  *
  * What stays with the caller:
@@ -33,8 +37,8 @@
  *   fails sends the reason to liblogger, with the source "checkpoint", and liblogger
  *   is silent until the program adds a destination.
  *
- * It needs a system that has POSIX's rename(), such as Linux or macOS: a new file
- * takes the place of an earlier one there in one step.
+ * It needs a system that has POSIX's rename(), such as Linux or macOS: the file of a new
+ * run takes the place of an earlier one there in one step.
  */
 
 #ifndef CHECKPOINT_H
@@ -71,8 +75,8 @@ struct checkpoint_value {
 struct checkpoint_run {
 
   /**
-   * The path of the file. Its folder has to be there. The library also uses the path
-   * with ".new" at its end, for a file that isn't complete yet.
+   * The path of the file. Its folder has to be there. The file of a new run has ".new"
+   * behind this path until its first lines are complete.
    *
    * @var const char *path.
    */
@@ -169,8 +173,8 @@ typedef int (*checkpoint_taker)(size_t part, const char *const *cells, size_t ce
  *
  * @return enum checkpoint_status
  *   CHECKPOINT_NONE when there is no file, and CHECKPOINT_STOPPED when there is one.
- *   CHECKPOINT_FAILURE when a pointer is NULL, the file can't be read or holds a zero
- *   byte, or the memory is missing.
+ *   CHECKPOINT_FAILURE when a pointer is NULL, the file can't be read, anything stands
+ *   behind a zero byte in it, or the memory is missing.
  */
 enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out);
 
@@ -196,6 +200,7 @@ struct checkpoint *checkpoint_create(const struct checkpoint_run *run);
  * The values at its top must be those of the run, in the same order. Each part must be
  * one of the run, come once, and have cells that the caller's function takes. Only what
  * stands behind the last line end is left out, and that part has to be calculated again.
+ * The next part that checkpoint_add() gets takes its place.
  *
  * @param const struct checkpoint_run *run
  *   The run. It isn't needed any more after the call.

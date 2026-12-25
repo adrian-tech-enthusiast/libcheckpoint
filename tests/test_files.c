@@ -35,18 +35,30 @@ int test_files_prepare(void) {
 }
 
 /** {@inheritdoc} */
-int test_files_write(const char *text) {
+int test_files_write_bytes(const char *bytes, size_t length) {
   FILE *stream = fopen(TEST_PATH, "wb");
   if (stream == NULL) {
     return 1;
   }
-  int put_status = fputs(text, stream);
+  size_t written_length = fwrite(bytes, 1, length, stream);
   int close_status = fclose(stream);
-  return ((put_status >= 0) && (close_status == 0)) ? 0 : 1;
+  return ((written_length == length) && (close_status == 0)) ? 0 : 1;
+}
+
+/** {@inheritdoc} */
+int test_files_write(const char *text) {
+  size_t length = strlen(text);
+  return test_files_write_bytes(text, length);
 }
 
 /** {@inheritdoc} */
 int test_files_are(const char *expected) {
+  size_t length = (expected == NULL) ? 0 : strlen(expected);
+  return test_files_are_bytes(expected, length);
+}
+
+/** {@inheritdoc} */
+int test_files_are_bytes(const char *expected, size_t expected_length) {
   static char text[FILE_TEXT_SIZE];
   FILE *new_stream = fopen(TEST_NEW_PATH, "rb");
   if (new_stream != NULL) {
@@ -63,12 +75,12 @@ int test_files_are(const char *expected) {
   }
   size_t length = fread(text, 1, sizeof(text) - 1, stream);
   (void)fclose(stream);
-  text[length] = '\0';
-  int order = strcmp(text, expected);
-  if (order != 0) {
-    printf("The file holds:\n%s", text);
+  int is_same = (length == expected_length) && (memcmp(text, expected, length) == 0);
+  if (is_same == 0) {
+    text[length] = '\0';
+    printf("The file holds %zu bytes, up to the first zero:\n%s\n", length, text);
   }
-  return (order == 0) ? 1 : 0;
+  return is_same;
 }
 
 /** {@inheritdoc} */

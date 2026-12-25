@@ -18,9 +18,11 @@ parts that were running are lost.
 - **The file of another run is refused:** it begins with the values that the
   results depend on, such as the seed. When one is different, the library says
   which one, and leaves the file as it was.
-- **There is always a file that can be read:** a new one gets its name when its
-  first lines are complete. A stop at that moment, or a full disk, leaves the
-  earlier one.
+- **There is always a file that can be read:** that of a new run gets its name
+  when its first lines are complete. A stop at that moment, or a full disk,
+  leaves the earlier one.
+- **A second stop loses no more than the first:** a run goes on in the same
+  file, and writes nothing before its next part.
 - **A full disk spoils nothing:** after a part that couldn't be written, no
   other one is, because it would stand behind a piece of a line.
 - **A person can read the file:**
@@ -41,7 +43,7 @@ parts that were running are lost.
 | Source | What the library takes from it | Where |
 |---|---|---|
 | Yakov Shafranovich, [RFC 4180: Common Format and MIME Type for Comma-Separated Values (CSV) Files](https://www.rfc-editor.org/rfc/rfc4180) (2005), section 2 | how the cells of a part stand on their line: the commas, and the quotes around a cell that needs them | `checkpoint_add()`, `checkpoint_resume()` |
-| The Open Group, [POSIX.1-2024, `rename()`](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html) | a file takes the place of another one in one step, so that one of the two is always there | `checkpoint_create()`, `checkpoint_resume()` |
+| The Open Group, [POSIX.1-2024, `rename()`](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html) | a file takes the place of another one in one step, so that one of the two is always there | `checkpoint_create()` |
 
 What is different:
 
@@ -63,7 +65,7 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 | [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [1.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v1.3.0) or later | gives the memory, and lets your program replace where it comes from |
 | [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v4.2.0) or later | reads the number of a part, and shortens a path for a message |
 | [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v1.0.0) or later | gets the reason when a function fails |
-| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [2.1.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v2.1.0) or later | reads, opens, closes and deletes the file |
+| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v2.2.0) or later | reads, opens, closes and deletes the file |
 | [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v1.0.0) or later | writes and reads the cells of a part |
 
 The tests also need libtest and libprng.
@@ -215,6 +217,7 @@ The sum is 1.644933942.
 - **Two programs with the same file at once** aren't noticed.
 - **A power failure** can lose the parts of the last half minute or so: they are
   with the system by then, but not yet on the disk. They are calculated again.
+  Some file systems leave zero bytes in their place, and the library knows that.
 - **The whole file is read into the memory** when the run goes on.
 
 ### Compiling
