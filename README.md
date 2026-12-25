@@ -60,12 +60,11 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v1.0.0) or later | gives the memory, and lets your program replace where it comes from |
-| [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v1.0.0) or later | libcsv needs it |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [1.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v1.3.0) or later | gives the memory, and lets your program replace where it comes from |
 | [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v4.2.0) or later | reads the number of a part, and shortens a path for a message |
 | [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v1.0.0) or later | gets the reason when a function fails |
 | [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [2.1.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v2.1.0) or later | reads, opens, closes and deletes the file |
-| [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [1.1.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v1.1.0) or later | writes and reads the cells of a part |
+| [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v1.0.0) or later | writes and reads the cells of a part |
 
 The tests also need libtest and libprng.
 
@@ -223,7 +222,7 @@ The sum is 1.644933942.
 Save an example as `my_program.c`, and link it with the libraries:
 
 ```bash
-gcc -o my_program my_program.c -lcheckpoint -lcsv -lstatemachine -lfile -lstr -llogger -lallocator
+gcc -o my_program my_program.c -lcheckpoint -lcsv -lfile -lstr -llogger -lallocator
 ```
 
 ## API
