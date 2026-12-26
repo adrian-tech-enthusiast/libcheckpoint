@@ -1029,11 +1029,42 @@ static int check_failed_closes(void) {
   return failures + test_files_report("checkpoint_close()", wrong_count, NULL, "a file that can't be deleted");
 }
 
+/**
+ * Check that the count of open descriptors rises with each file opened, and falls again
+ * when they are closed, past the standard streams.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_open_descriptor_count(void) {
+  int before_count = test_files_open_descriptor_count();
+  FILE *first_stream = fopen(TEST_PATH, "wb");
+  FILE *second_stream = fopen(TEST_PATH, "wb");
+  FILE *third_stream = fopen(TEST_PATH, "wb");
+  int open_count = test_files_open_descriptor_count();
+  int wrong_count = (first_stream == NULL) || (second_stream == NULL) || (third_stream == NULL);
+  wrong_count += (open_count != before_count + 3);
+  int close_status = 0;
+  if (first_stream != NULL) {
+    close_status += (fclose(first_stream) != 0);
+  }
+  if (second_stream != NULL) {
+    close_status += (fclose(second_stream) != 0);
+  }
+  if (third_stream != NULL) {
+    close_status += (fclose(third_stream) != 0);
+  }
+  int closed_count = test_files_open_descriptor_count();
+  wrong_count += (closed_count != before_count);
+  return wrong_count + close_status;
+}
+
 /** {@inheritdoc} */
 int run_checkpoint_unit_tests(void) {
   memset(long_cell, 'x', sizeof(long_cell) - 1);
   int prepare_status = test_files_prepare();
   int failures = unit_test_report("mkdir()", prepare_status == 0, "the folder of the tests");
+  failures += run_checked(check_open_descriptor_count);
   failures += run_checked(check_new_file);
   failures += run_checked(check_cells);
   failures += run_checked(check_long_cell);
