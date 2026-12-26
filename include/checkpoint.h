@@ -31,8 +31,9 @@
  * What stays with the caller:
  * - What a part is, and what its cells mean. A number comes back with the same bits when
  *   it is written with 17 digits, "%.17g", or with "%a".
- * - The threads. One at a time may call a function with the same checkpoint. Two
- *   programs that use the same file at once aren't noticed.
+ * - The threads. One at a time may call a function with the same checkpoint.
+ * - That only one program uses the file. Two at once aren't noticed, and write over each
+ *   other's parts, so that the file is mostly refused later.
  * - What the program says to its user. The library prints nothing. A function that
  *   fails sends the reason to liblogger, with the source "checkpoint", and liblogger
  *   is silent until the program adds a destination.

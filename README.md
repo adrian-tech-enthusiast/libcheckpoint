@@ -214,7 +214,9 @@ The sum is 1.644933942.
   [libstr](https://github.com/adrian-tech-enthusiast/libstr) always use a point.
 - **Several threads can calculate,** but one at a time may call
   `checkpoint_add()`. Put it into a critical section.
-- **Two programs with the same file at once** aren't noticed.
+- **Two programs with the same file at once** aren't noticed, and write over each
+  other's parts. The next start mostly refuses the file then, so make sure that the
+  first program has ended.
 - **A power failure** can lose the parts of the last half minute or so: they are
   with the system by then, but not yet on the disk. They are calculated again.
   Some file systems leave zero bytes in their place, and the library knows that.
