@@ -4,10 +4,16 @@
  *   after a stop.
  */
 
+/**
+ * For fileno() and fstat(), which C11 doesn't have.
+ */
+#define _POSIX_C_SOURCE 200809L
+
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <allocator.h>
 #include <csv.h>
 #include <filehelper.h>
@@ -278,34 +284,183 @@ static struct checkpoint *prepare_checkpoint(const struct checkpoint_run *run) {
 }
 
 /**
- * Write the first lines of a new file.
+ * Tell whether a path still leads to an open file. Another program can have deleted the
+ * file, or put a new one in its place.
  *
  * @param const char *path
- *   The path of the file.
- * @param const char *text
- *   The lines.
+ *   The path.
+ * @param FILE *stream
+ *   The open file.
+ *
+ * @return int
+ *   1 when it does; otherwise 0.
+ */
+static int leads_to_file(const char *path, FILE *stream) {
+  struct stat named_file = {.st_ino = 0};
+  struct stat open_file = {.st_ino = 0};
+  int descriptor = fileno(stream);
+  (void)fstat(descriptor, &open_file); // It can't fail for an open file.
+  int status = stat(path, &named_file);
+  return (status == 0) && (named_file.st_dev == open_file.st_dev) && (named_file.st_ino == open_file.st_ino);
+}
+
+/**
+ * Lock a file that was opened by its path, so that no other program can use it until it
+ * is closed.
+ *
+ * @param FILE *stream
+ *   The open file.
+ * @param const char *opened_path
+ *   The path by which it was opened.
+ * @param const char *run_path
+ *   The path of the run's file, for the message.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason logged. The file stays open.
+ */
+static int lock_file(FILE *stream, const char *opened_path, const char *run_path) {
+  int lock_status = file_lock(stream);
+  if ((lock_status != 0) && (errno != EWOULDBLOCK)) {
+    log_system_error("lock", opened_path, errno);
+    return 1;
+  }
+
+  // Between the opening and the lock, another program can have finished with the file and
+  // taken it away. Its lock is gone then, but this isn't the run's file any more.
+  int is_free = (lock_status == 0) && (leads_to_file(opened_path, stream) != 0);
+  if (is_free == 0) {
+    char message[CHECKPOINT_MESSAGE_SIZE];
+    const char *shown_path = st_text_end(run_path, CHECKPOINT_PATH_LENGTH);
+    int length = snprintf(message, sizeof(message), "'%s' is in use by another program.", shown_path);
+    logger_log(LOGGER_ERROR, "checkpoint", message, length);
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * Open and lock the file that gets the first lines of a new run. Only one program at a time
+ * can have it, so no other new run can begin before this one has its name.
+ *
+ * @param const char *new_path
+ *   The path of the new file.
+ * @param const char *path
+ *   The path that it gets later.
  *
  * @return FILE*
- *   The open file, which the caller closes. NULL when it can't be written, with the reason
- *   logged, and no file left.
+ *   The open file, which the caller closes. It can hold the lines of a start that was
+ *   stopped. NULL when it can't be opened or another program has it, with the reason logged.
  */
-static FILE *write_first_lines(const char *path, const char *text) {
-  FILE *stream = file_overwrite(path);
+static FILE *open_new_file(const char *new_path, const char *path) {
+  FILE *stream = file_create(new_path);
+  if ((stream == NULL) && (errno == EEXIST)) {
+    // Nothing is cut off before the lock is there: another program can be writing this file.
+    stream = file_update(new_path);
+  }
   if (stream == NULL) {
-    log_system_error("write", path, errno);
+    log_system_error("write", new_path, errno);
     return NULL;
   }
-  size_t length = strlen(text);
-  errno = 0;
-  size_t written_length = fwrite(text, 1, length, stream);
-  int flush_status = fflush(stream);
-  if ((written_length != length) || (flush_status != 0)) {
-    log_system_error("write", path, errno);
-    (void)file_close(stream); // Its reason is known already.
-    (void)file_delete(path); // The file is of no use, and the next start writes it anew.
+  int lock_status = lock_file(stream, new_path, path);
+  if (lock_status != 0) {
+    (void)file_close(stream); // Nothing was written.
     return NULL;
   }
   return stream;
+}
+
+/**
+ * Open and lock the earlier file that a new one replaces, so that no program goes on with it.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param FILE **stream_out
+ *   Receives the open file, which the caller closes; NULL when there is no earlier file, and
+ *   after a failure.
+ *
+ * @return int
+ *   0 on success, also without an earlier file; otherwise 1, with the reason logged.
+ */
+static int lock_earlier_file(const char *path, FILE **stream_out) {
+  *stream_out = NULL;
+  FILE *stream = file_update(path);
+  if (stream == NULL) {
+    if (errno == ENOENT) {
+      return 0;
+    }
+    log_system_error("write", path, errno);
+    return 1;
+  }
+  int lock_status = lock_file(stream, path, path);
+  if (lock_status != 0) {
+    (void)file_close(stream); // Nothing was written.
+    return 1;
+  }
+  *stream_out = stream;
+  return 0;
+}
+
+/**
+ * Write the first lines of a new file.
+ *
+ * @param FILE *stream
+ *   The open file, at its start.
+ * @param const char *path
+ *   Its path, for the message.
+ * @param const char *text
+ *   The lines.
+ *
+ * @return int
+ *   0 when the file holds these lines and nothing else; otherwise 1, with the reason logged.
+ */
+static int write_first_lines(FILE *stream, const char *path, const char *text) {
+  size_t length = strlen(text);
+  errno = 0;
+  size_t written_length = fwrite(text, 1, length, stream);
+  int status = (written_length == length) ? fflush(stream) : 1;
+  if (status == 0) {
+    // A start that was stopped can have left longer lines.
+    status = file_cut(stream, length);
+  }
+  if (status != 0) {
+    log_system_error("write", path, errno);
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * Write the first lines of a new file, and then give it its name. No other program can have
+ * the earlier file meanwhile, and the new one is locked already.
+ *
+ * @param FILE *stream
+ *   The new file, open and locked.
+ * @param const char *new_path
+ *   Its path.
+ * @param const char *path
+ *   The path that it gets.
+ * @param const char *text
+ *   The lines.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason logged, and the earlier file as it was.
+ */
+static int replace_file(FILE *stream, const char *new_path, const char *path, const char *text) {
+  FILE *earlier_stream = NULL;
+  int status = lock_earlier_file(path, &earlier_stream);
+  if (status == 0) {
+    status = write_first_lines(stream, new_path, text);
+  }
+  if (status == 0) {
+    status = rename(new_path, path);
+    if (status != 0) {
+      log_system_error("write", path, errno);
+    }
+  }
+  if (earlier_stream != NULL) {
+    (void)file_close(earlier_stream); // Nothing was written to it.
+  }
+  return (status == 0) ? 0 : 1;
 }
 
 /**
@@ -313,7 +468,7 @@ static FILE *write_first_lines(const char *path, const char *text) {
  * that is there stays complete until the new one is.
  *
  * @param struct checkpoint *checkpoint
- *   The file. Its stream is open afterwards.
+ *   The file. Its stream is open and locked afterwards.
  * @param const char *text
  *   The lines.
  *
@@ -327,51 +482,18 @@ static int start_file(struct checkpoint *checkpoint, const char *text) {
     log_reason("the memory is missing.");
     return 1;
   }
-  FILE *stream = write_first_lines(new_path, text);
+  FILE *stream = open_new_file(new_path, checkpoint->path);
   int status = (stream == NULL) ? 1 : 0;
   if (status == 0) {
-    status = rename(new_path, checkpoint->path);
+    status = replace_file(stream, new_path, checkpoint->path, text);
     if (status != 0) {
-      log_system_error("write", checkpoint->path, errno);
-      (void)file_close(stream); // The file goes, so nothing can be lost.
+      // While it is locked, it can't be the file of another program.
       (void)file_delete(new_path); // The next start writes it anew.
+      (void)file_close(stream); // The file is gone, so nothing can be lost.
     }
   }
   allocator_free(new_path);
   if (status != 0) {
-    return 1;
-  }
-  checkpoint->stream = stream;
-  return 0;
-}
-
-/**
- * Open the file of a run that was stopped, so that the next part stands behind the last
- * complete one. Nothing is written yet.
- *
- * A piece that was cut off stays until new lines take its place. What is left of it behind
- * them has no line end, so it is left out the next time too.
- *
- * @param struct checkpoint *checkpoint
- *   The file. Its stream is open afterwards.
- * @param size_t length
- *   The length of its complete lines.
- *
- * @return int
- *   0 on success; otherwise 1, with the reason logged.
- */
-static int continue_file(struct checkpoint *checkpoint, size_t length) {
-  FILE *stream = file_update(checkpoint->path);
-  if (stream == NULL) {
-    log_system_error("write", checkpoint->path, errno);
-    return 1;
-  }
-
-  // The lines are in the memory, and no block there is longer than a long can say.
-  int seek_status = fseek(stream, (long)length, SEEK_SET);
-  if (seek_status != 0) {
-    log_system_error("write", checkpoint->path, errno);
-    (void)file_close(stream); // Nothing was written.
     return 1;
   }
   checkpoint->stream = stream;
@@ -580,6 +702,99 @@ static int take_lines(const struct checkpoint_reading *reading, const struct che
 }
 
 /**
+ * Go to a place in the file of a run that was stopped.
+ *
+ * @param FILE *stream
+ *   The open file.
+ * @param size_t length
+ *   How many bytes stand in front of the place.
+ * @param const char *path
+ *   The path of the file, for the message.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason logged.
+ */
+static int go_to_place(FILE *stream, size_t length, const char *path) {
+  // These bytes are in the memory, and no block there is longer than a long can say.
+  int status = fseek(stream, (long)length, SEEK_SET);
+  if (status != 0) {
+    log_system_error("write", path, errno);
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * Open and lock the file of a run that was stopped. Nothing is written.
+ *
+ * @param const char *path
+ *   The path of the file.
+ *
+ * @return FILE*
+ *   The open file, which the caller closes; NULL on failure, with the reason logged.
+ */
+static FILE *open_stopped_file(const char *path) {
+  FILE *stream = file_update(path);
+  if (stream == NULL) {
+    log_system_error("open", path, errno);
+    return NULL;
+  }
+  int status = lock_file(stream, path, path);
+  if (status == 0) {
+    // A pipe has no place to go to. Reading it would never end, because this stream could
+    // still write into it.
+    status = go_to_place(stream, 0, path);
+  }
+  if (status != 0) {
+    (void)file_close(stream); // Nothing was written.
+    return NULL;
+  }
+  return stream;
+}
+
+/**
+ * Take the parts of a run that was stopped, and leave its file open, so that the next part
+ * stands behind the last complete one. Nothing is written yet.
+ *
+ * A piece that was cut off stays until new lines take its place. What is left of it behind
+ * them has no line end, so it is left out the next time too.
+ *
+ * @param const struct checkpoint_reading *reading
+ *   Where the parts go. The stream of its file is open and locked afterwards.
+ * @param const struct checkpoint_run *run
+ *   The run.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason logged, and the file as it was.
+ */
+static int continue_file(const struct checkpoint_reading *reading, const struct checkpoint_run *run) {
+  // The lock comes first: another program could add a part after the reading.
+  FILE *stream = open_stopped_file(run->path);
+  if (stream == NULL) {
+    return 1;
+  }
+  int error_number = 0;
+  int status = 1;
+  char *text = read_complete_lines(run->path, &error_number);
+  if (text == NULL) {
+    log_read_error(run->path, error_number);
+  } else {
+    status = take_lines(reading, run, text);
+  }
+  if (status == 0) {
+    size_t length = strlen(text);
+    status = go_to_place(stream, length, run->path);
+  }
+  allocator_free(text);
+  if (status != 0) {
+    (void)file_close(stream); // Nothing was written.
+    return 1;
+  }
+  reading->checkpoint->stream = stream;
+  return 0;
+}
+
+/**
  * Tell why a part can't be added.
  *
  * @param const struct checkpoint *checkpoint
@@ -688,20 +903,8 @@ struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoin
   if (checkpoint == NULL) {
     return NULL;
   }
-  int error_number = 0;
-  int status = 1;
-  char *text = read_complete_lines(run->path, &error_number);
-  if (text == NULL) {
-    log_read_error(run->path, error_number);
-  } else {
-    const struct checkpoint_reading reading = {.checkpoint = checkpoint, .taker = taker, .context = context};
-    status = take_lines(&reading, run, text);
-  }
-  if (status == 0) {
-    size_t length = strlen(text);
-    status = continue_file(checkpoint, length);
-  }
-  allocator_free(text);
+  const struct checkpoint_reading reading = {.checkpoint = checkpoint, .taker = taker, .context = context};
+  int status = continue_file(&reading, run);
   if (status != 0) {
     free_checkpoint(checkpoint);
     return NULL;
@@ -751,20 +954,21 @@ int checkpoint_close(struct checkpoint *checkpoint, int is_complete) {
   if (checkpoint == NULL) {
     return 0;
   }
-  errno = 0;
-  int close_status = file_close(checkpoint->stream);
   int status = 0;
   if (is_complete != 0) {
-    // Nobody needs the parts any more, so it doesn't matter how the file was closed.
+    // The file goes while it is locked. After the close, it could be another program's.
     status = file_delete(checkpoint->path);
     if (status != 0) {
       log_system_error("delete", checkpoint->path, errno);
     }
-  } else if ((close_status != 0) && (checkpoint->is_broken == 0)) {
-    log_system_error("write", checkpoint->path, errno);
-    status = 1;
+    (void)file_close(checkpoint->stream); // Nobody needs the parts any more.
   } else {
-    // The file has every part that checkpoint_add() has taken.
+    errno = 0;
+    int close_status = file_close(checkpoint->stream);
+    if ((close_status != 0) && (checkpoint->is_broken == 0)) {
+      log_system_error("write", checkpoint->path, errno);
+      status = 1;
+    }
   }
   free_checkpoint(checkpoint);
   return status;

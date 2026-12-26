@@ -707,13 +707,14 @@ static int check_unreadable_files(void) {
   int wrong_count = test_files_prepare();
   wrong_count += kept_messages_start();
   wrong_count += refuse_file(CHECKPOINT_NONE);
-  wrong_count += (kept_messages_are(MESSAGE_START "cannot read '" TEST_PATH "': No such file or directory.\n") == 0);
+  wrong_count += (kept_messages_are(MESSAGE_START "cannot open '" TEST_PATH "': No such file or directory.\n") == 0);
   int failures = test_files_report("checkpoint_count() and checkpoint_resume()", wrong_count, NULL, "no file");
 
   static const char read_message[] = MESSAGE_START "cannot read '" TEST_PATH "': Is a directory.\n";
+  static const char open_message[] = MESSAGE_START "cannot open '" TEST_PATH "': Is a directory.\n";
   static const char write_message[] = MESSAGE_START "cannot write '" TEST_PATH "': Is a directory.\n";
   char expected[MESSAGES_SIZE];
-  (void)snprintf(expected, sizeof(expected), "%s%s%s", read_message, read_message, write_message);
+  (void)snprintf(expected, sizeof(expected), "%s%s%s", read_message, open_message, write_message);
   wrong_count = mkdir(TEST_PATH, 0777);
   wrong_count += kept_messages_start();
   wrong_count += refuse_file(CHECKPOINT_FAILURE);
@@ -800,10 +801,11 @@ static int check_unwritable_files(void) {
   wrong_count += (chmod(TEST_PATH, S_IRUSR) != 0);
   wrong_count += kept_messages_start();
   wrong_count += (checkpoint_resume(&test_run, take_part, &parts, parts.is_finished) != NULL);
-  wrong_count += (kept_messages_are(MESSAGE_START "cannot write '" TEST_PATH "': Permission denied.\n") == 0);
+  wrong_count += (checkpoint_create(&test_run) != NULL);
+  wrong_count += (kept_messages_are(MESSAGE_START "cannot open '" TEST_PATH "': Permission denied.\n" MESSAGE_START "cannot write '" TEST_PATH "': Permission denied.\n") == 0);
   wrong_count += (memcmp(parts.is_finished, no_marks, sizeof(no_marks)) != 0);
   wrong_count += (chmod(TEST_PATH, S_IRUSR | S_IWUSR) != 0);
-  return failures + test_files_report("checkpoint_resume()", wrong_count, text, "a file that may not be written");
+  return failures + test_files_report("checkpoint_resume() and checkpoint_create()", wrong_count, text, "a file that may not be written");
 }
 
 /**

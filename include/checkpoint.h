@@ -27,19 +27,26 @@
  *   second stop loses no more than the first one, and a full disk doesn't keep a run from
  *   going on.
  * - A file of another run is refused, and stays as it was.
+ * - Only one program has the file at a time. checkpoint_create() and checkpoint_resume()
+ *   refuse it while it is open, also for a second start in the same program. That ends with
+ *   checkpoint_close(), and when the program ends or is killed.
  *
  * What stays with the caller:
  * - What a part is, and what its cells mean. A number comes back with the same bits when
  *   it is written with 17 digits, "%.17g", or with "%a".
  * - The threads. One at a time may call a function with the same checkpoint.
- * - That only one program uses the file. Two at once aren't noticed, and write over each
- *   other's parts, so that the file is mostly refused later.
+ * - A file system without locks, such as some network drives. Two programs with the same
+ *   file aren't noticed there, and write over each other's parts, so that the file is mostly
+ *   refused later.
+ * - A child that fork() makes while the file is open. It has the file too, so nobody else
+ *   gets it before both have closed it or ended.
  * - What the program says to its user. The library prints nothing. A function that
  *   fails sends the reason to liblogger, with the source "checkpoint", and liblogger
  *   is silent until the program adds a destination.
  *
- * It needs a system that has POSIX's rename(), such as Linux or macOS: the file of a new
- * run takes the place of an earlier one there in one step.
+ * It needs a system that has POSIX's rename() and flock(), such as Linux or macOS: the file
+ * of a new run takes the place of an earlier one there in one step, and a lock ends with its
+ * program.
  */
 
 #ifndef CHECKPOINT_H
@@ -163,8 +170,8 @@ typedef int (*checkpoint_taker)(size_t part, const char *const *cells, size_t ce
  * Tell whether a run was stopped, and how many parts its file has. So a program doesn't
  * write over the work of hours by mistake.
  *
- * It doesn't ask which run it was: checkpoint_resume() compares the values. Every file
- * that is there counts as one of a run.
+ * It doesn't ask which run it was: checkpoint_resume() compares the values. Nor does it
+ * ask whether a program has the file open. Every file that is there counts as one of a run.
  *
  * @param const char *path
  *   The path of the file.
@@ -190,8 +197,9 @@ enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out
  *   The run. It isn't needed any more after the call.
  *
  * @return struct checkpoint*
- *   The open file, which checkpoint_close() closes. NULL when the run is refused, the
- *   file can't be written, or the memory is missing. An earlier file is then as it was.
+ *   The open file, which checkpoint_close() closes. NULL when the run is refused, another
+ *   program has the file, the file or an earlier one can't be written, or the memory is
+ *   missing. An earlier file is then as it was.
  */
 struct checkpoint *checkpoint_create(const struct checkpoint_run *run);
 
@@ -216,8 +224,8 @@ struct checkpoint *checkpoint_create(const struct checkpoint_run *run);
  *
  * @return struct checkpoint*
  *   The open file, which checkpoint_close() closes. NULL when an argument, the run or
- *   the file is refused, the file can't be read or written, or the memory is missing.
- *   The file is then as it was.
+ *   the file is refused, another program has the file, it can't be read or written, or the
+ *   memory is missing. The file is then as it was.
  */
 struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context, int *is_finished);
 
