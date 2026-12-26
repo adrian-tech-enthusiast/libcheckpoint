@@ -4,11 +4,12 @@
  */
 
 /**
- * For mkdir() and unlink(), which C11 doesn't have.
+ * For fcntl(), mkdir() and unlink(), which C11 doesn't have.
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -20,6 +21,11 @@
  * The room for the text of a file.
  */
 #define FILE_TEXT_SIZE 65536
+
+/**
+ * More descriptors than the tests have open. The first three are the standard streams.
+ */
+#define DESCRIPTOR_LIMIT 1024
 
 /** {@inheritdoc} */
 int test_files_prepare(void) {
@@ -43,6 +49,30 @@ int test_files_write_bytes(const char *bytes, size_t length) {
   size_t written_length = fwrite(bytes, 1, length, stream);
   int close_status = fclose(stream);
   return ((written_length == length) && (close_status == 0)) ? 0 : 1;
+}
+
+/** {@inheritdoc} */
+int test_files_open_descriptor_count(void) {
+  // The lowest free descriptor alone would miss a file left open above a descriptor that is closed afterwards, so each number is asked about.
+  int count = 0;
+  for (int descriptor = 0; descriptor < DESCRIPTOR_LIMIT; descriptor++) {
+    errno = 0;
+    int flags = fcntl(descriptor, F_GETFD);
+    if (flags >= 0) {
+      count++;
+    } else if (errno != EBADF) {
+      return -1;
+    } else {
+      // A closed descriptor: nothing to count.
+    }
+  }
+  return count;
+}
+
+/** {@inheritdoc} */
+int test_files_file_stayed_open(int before_count, int after_count) {
+  // A failed measurement can't prove that nothing stayed open.
+  return ((before_count < 0) || (after_count < 0) || (before_count != after_count)) ? 1 : 0;
 }
 
 /** {@inheritdoc} */

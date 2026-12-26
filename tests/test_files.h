@@ -24,6 +24,28 @@
 int test_files_prepare(void);
 
 /**
+ * Count the descriptors that are open.
+ *
+ * @return int
+ *   How many descriptors are open; -1 when a call below failed for another reason than a
+ *   closed descriptor.
+ */
+int test_files_open_descriptor_count(void);
+
+/**
+ * Tell whether a file stayed open between two counts of the open descriptors.
+ *
+ * @param int before_count
+ *   How many descriptors were open before the check.
+ * @param int after_count
+ *   How many descriptors are open after the check.
+ *
+ * @return int
+ *   1 when a file stayed open, or when a measurement failed; otherwise 0.
+ */
+int test_files_file_stayed_open(int before_count, int after_count);
+
+/**
  * Write the run's file.
  *
  * @param const char *text
