@@ -702,29 +702,6 @@ static int take_lines(const struct checkpoint_reading *reading, const struct che
 }
 
 /**
- * Go to a place in the file of a run that was stopped.
- *
- * @param FILE *stream
- *   The open file.
- * @param size_t length
- *   How many bytes stand in front of the place.
- * @param const char *path
- *   The path of the file, for the message.
- *
- * @return int
- *   0 on success; otherwise 1, with the reason logged.
- */
-static int go_to_place(FILE *stream, size_t length, const char *path) {
-  // These bytes are in the memory, and no block there is longer than a long can say.
-  int status = fseek(stream, (long)length, SEEK_SET);
-  if (status != 0) {
-    log_system_error("write", path, errno);
-    return 1;
-  }
-  return 0;
-}
-
-/**
  * Open and lock the file of a run that was stopped. Nothing is written.
  *
  * @param const char *path
@@ -743,7 +720,10 @@ static FILE *open_stopped_file(const char *path) {
   if (status == 0) {
     // A pipe has no place to go to. Reading it would never end, because this stream could
     // still write into it.
-    status = go_to_place(stream, 0, path);
+    status = fseek(stream, 0, SEEK_SET);
+    if (status != 0) {
+      log_system_error("write", path, errno);
+    }
   }
   if (status != 0) {
     (void)file_close(stream); // Nothing was written.
@@ -754,10 +734,11 @@ static FILE *open_stopped_file(const char *path) {
 
 /**
  * Take the parts of a run that was stopped, and leave its file open, so that the next part
- * stands behind the last complete one. Nothing is written yet.
+ * stands behind the last complete one.
  *
- * A piece that was cut off stays until new lines take its place. What is left of it behind
- * them has no line end, so it is left out the next time too.
+ * What stands behind the last line end goes now. If new lines took its place, a power
+ * failure could leave the end of a new line without its beginning, because no file system
+ * promises an order for bytes inside a file. Behind its end, it leaves zeros or nothing.
  *
  * @param const struct checkpoint_reading *reading
  *   Where the parts go. The stream of its file is open and locked afterwards.
@@ -765,7 +746,7 @@ static FILE *open_stopped_file(const char *path) {
  *   The run.
  *
  * @return int
- *   0 on success; otherwise 1, with the reason logged, and the file as it was.
+ *   0 on success; otherwise 1, with the reason logged, and every complete line still there.
  */
 static int continue_file(const struct checkpoint_reading *reading, const struct checkpoint_run *run) {
   // The lock comes first: another program could add a part after the reading.
@@ -783,11 +764,14 @@ static int continue_file(const struct checkpoint_reading *reading, const struct 
   }
   if (status == 0) {
     size_t length = strlen(text);
-    status = go_to_place(stream, length, run->path);
+    status = file_cut(stream, length);
+    if (status != 0) {
+      log_system_error("write", run->path, errno);
+    }
   }
   allocator_free(text);
   if (status != 0) {
-    (void)file_close(stream); // Nothing was written.
+    (void)file_close(stream); // No part was written.
     return 1;
   }
   reading->checkpoint->stream = stream;

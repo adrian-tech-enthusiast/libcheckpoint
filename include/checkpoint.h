@@ -23,9 +23,9 @@
  *   taken. A power failure can lose what the system hasn't written to the disk yet,
  *   which is mostly the last half minute. The zero bytes that it can leave at the end of
  *   the file belong to what was cut off.
- * - A run that goes on uses the same file, and writes nothing before its next part. So a
- *   second stop loses no more than the first one, and a full disk doesn't keep a run from
- *   going on.
+ * - A run that goes on uses the same file. It takes away what was cut off, and writes
+ *   nothing before its next part. So a second stop loses no more than the first one, and a
+ *   full disk doesn't keep a run from going on.
  * - A file of another run is refused, and stays as it was.
  * - Only one program has the file at a time. checkpoint_create() and checkpoint_resume()
  *   refuse it while it is open, also for a second start in the same program. That ends with
@@ -209,7 +209,7 @@ struct checkpoint *checkpoint_create(const struct checkpoint_run *run);
  * The values at its top must be those of the run, in the same order. Each part must be
  * one of the run, come once, and have cells that the caller's function takes. Only what
  * stands behind the last line end is left out, and that part has to be calculated again.
- * The next part that checkpoint_add() gets takes its place.
+ * It is cut off the file, so that the next part stands at the end.
  *
  * @param const struct checkpoint_run *run
  *   The run. It isn't needed any more after the call.
@@ -225,7 +225,7 @@ struct checkpoint *checkpoint_create(const struct checkpoint_run *run);
  * @return struct checkpoint*
  *   The open file, which checkpoint_close() closes. NULL when an argument, the run or
  *   the file is refused, another program has the file, it can't be read or written, or the
- *   memory is missing. The file is then as it was.
+ *   memory is missing. The file then still has every complete line.
  */
 struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context, int *is_finished);
 
