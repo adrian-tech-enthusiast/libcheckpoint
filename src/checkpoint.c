@@ -4,16 +4,10 @@
  *   after a stop.
  */
 
-/**
- * For fileno() and fstat(), which C11 doesn't have.
- */
-#define _POSIX_C_SOURCE 200809L
-
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <allocator.h>
 #include <csv.h>
 #include <filehelper.h>
@@ -284,27 +278,6 @@ static struct checkpoint *prepare_checkpoint(const struct checkpoint_run *run) {
 }
 
 /**
- * Tell whether a path still leads to an open file. Another program can have deleted the
- * file, or put a new one in its place.
- *
- * @param const char *path
- *   The path.
- * @param FILE *stream
- *   The open file.
- *
- * @return int
- *   1 when it does; otherwise 0.
- */
-static int leads_to_file(const char *path, FILE *stream) {
-  struct stat named_file = {.st_ino = 0};
-  struct stat open_file = {.st_ino = 0};
-  int descriptor = fileno(stream);
-  (void)fstat(descriptor, &open_file); // It can't fail for an open file.
-  int status = stat(path, &named_file);
-  return (status == 0) && (named_file.st_dev == open_file.st_dev) && (named_file.st_ino == open_file.st_ino);
-}
-
-/**
  * Lock a file that was opened by its path, so that no other program can use it until it
  * is closed.
  *
@@ -327,7 +300,7 @@ static int lock_file(FILE *stream, const char *opened_path, const char *run_path
 
   // Between the opening and the lock, another program can have finished with the file and
   // taken it away. Its lock is gone then, but this isn't the run's file any more.
-  int is_free = (lock_status == 0) && (leads_to_file(opened_path, stream) != 0);
+  int is_free = (lock_status == 0) && (file_is_at(stream, opened_path) != 0);
   if (is_free == 0) {
     char message[CHECKPOINT_MESSAGE_SIZE];
     const char *shown_path = st_text_end(run_path, CHECKPOINT_PATH_LENGTH);
