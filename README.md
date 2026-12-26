@@ -70,7 +70,7 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 | [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [1.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v1.3.0) or later | gives the memory, and lets your program replace where it comes from |
 | [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v4.2.0) or later | reads the number of a part, and shortens a path for a message |
 | [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v1.0.0) or later | gets the reason when a function fails |
-| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [2.3.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v2.3.0) or later | reads, opens, locks, closes and deletes the file |
+| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [2.4.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v2.4.0) or later | reads, opens, locks, closes and deletes the file |
 | [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v1.0.0) or later | writes and reads the cells of a part |
 
 The tests also need libtest and libprng.
