@@ -18,6 +18,9 @@ parts that were running are lost.
 - **The file of another run is refused:** it begins with the values that the
   results depend on, such as the seed. When one is different, the library says
   which one, and leaves the file as it was.
+- **A file that is in use is refused:** a program that is started twice by mistake
+  would write over its own parts. The second start is told so instead. When the
+  first program ends or is killed, the file is free again.
 - **There is always a file that can be read:** that of a new run gets its name
   when its first lines are complete. A stop at that moment, or a full disk,
   leaves the earlier one.
@@ -54,7 +57,8 @@ What is different:
 - **The first lines aren't comma-separated values:** they are `name: text`.
 - **It needs a system with POSIX's `rename()`,** such as Linux or macOS. The C
   standard leaves open what `rename()` does when there is a file with the new
-  name.
+  name. It also needs `flock()`, which isn't part of POSIX, but Linux, macOS and
+  the BSDs have it.
 
 ## Requirements
 
@@ -65,7 +69,7 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 | [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [1.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v1.3.0) or later | gives the memory, and lets your program replace where it comes from |
 | [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v4.2.0) or later | reads the number of a part, and shortens a path for a message |
 | [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v1.0.0) or later | gets the reason when a function fails |
-| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v2.2.0) or later | reads, opens, closes and deletes the file |
+| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [2.3.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v2.3.0) or later | reads, opens, locks, closes and deletes the file |
 | [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v1.0.0) or later | writes and reads the cells of a part |
 
 The tests also need libtest and libprng.
@@ -214,9 +218,11 @@ The sum is 1.644933942.
   [libstr](https://github.com/adrian-tech-enthusiast/libstr) always use a point.
 - **Several threads can calculate,** but one at a time may call
   `checkpoint_add()`. Put it into a critical section.
-- **Two programs with the same file at once** aren't noticed, and write over each
-  other's parts. The next start mostly refuses the file then, so make sure that the
-  first program has ended.
+- **Some network drives have no locks.** Two programs with the same file aren't
+  noticed there, and write over each other's parts. The next start mostly refuses
+  the file then, so make sure that the first program has ended.
+- **After `fork()`,** the child has the open file too. Nobody else gets it before
+  both have closed it or ended.
 - **A power failure** can lose the parts of the last half minute or so: they are
   with the system by then, but not yet on the disk. They are calculated again.
   Some file systems leave zero bytes in their place, and the library knows that.
@@ -237,8 +243,8 @@ Each function is described in [`include/checkpoint.h`](include/checkpoint.h).
 | Function | What it does |
 |---|---|
 | `enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out)` | Tells whether a run was stopped, and how many parts its file has: `CHECKPOINT_NONE`, `CHECKPOINT_STOPPED`, or `CHECKPOINT_FAILURE` when the file can't be read. |
-| `struct checkpoint *checkpoint_create(const struct checkpoint_run *run)` | Starts the file of a new run, in place of an earlier one; NULL on failure. |
-| `struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context, int *is_finished)` | Goes on with the file of a run that was stopped: gives each part to `taker`, and marks it in `is_finished`; NULL when the file is of another run or can't be read. |
+| `struct checkpoint *checkpoint_create(const struct checkpoint_run *run)` | Starts the file of a new run, in place of an earlier one; NULL on failure, also when another program has the file. |
+| `struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context, int *is_finished)` | Goes on with the file of a run that was stopped: gives each part to `taker`, and marks it in `is_finished`; NULL when the file is of another run, is in use, or can't be read. |
 | `int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count)` | Adds a finished part; 0 when it is in the file. |
 | `int checkpoint_close(struct checkpoint *checkpoint, int is_complete)` | Closes the file, and deletes that of a complete run; 0 on success. |
 

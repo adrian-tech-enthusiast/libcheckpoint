@@ -9,6 +9,7 @@
 #include <allocator_counter.h>
 #include <test.h>
 #include "checkpoint_unit_tests.h"
+#include "lock_unit_tests.h"
 #include "memory_unit_tests.h"
 #include "stop_unit_tests.h"
 
@@ -46,6 +47,7 @@ int main(void) {
 
   static const struct unit_test_group groups[] = {
     {"the single calls", run_checkpoint_unit_tests},
+    {"the locks", run_lock_unit_tests},
     {"the runs with a stop", run_stop_unit_tests},
   };
   int group_status = unit_test_run_groups(groups, sizeof(groups) / sizeof(groups[0]), count_blocks, &counter);
