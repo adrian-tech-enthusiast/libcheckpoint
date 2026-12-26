@@ -8,6 +8,7 @@
  */
 #define _POSIX_C_SOURCE 200809L
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <filehelper.h>
 #include <test.h>
 #include "../include/checkpoint.h"
 #include "checkpoint_unit_tests.h"
@@ -68,6 +70,46 @@ static const struct checkpoint_run test_run = {.path = TEST_PATH, .values = test
  * A text that is longer than the buffer of a stream. run_checkpoint_unit_tests() fills it.
  */
 static char long_cell[40001];
+
+/**
+ * The error of the replaced file_cut(); 0 for libfile's own.
+ */
+static int cut_error;
+
+/**
+ * libfile's own file_cut(), under the name that the linker gives it.
+ *
+ * @param FILE *stream
+ *   The open file.
+ * @param size_t length
+ *   How many bytes stay.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason in errno.
+ */
+int __real_file_cut(FILE *stream, size_t length);
+
+/**
+ * Take the place of file_cut(): it fails when the test asks for it.
+ *
+ * @param FILE *stream
+ *   The open file.
+ * @param size_t length
+ *   How many bytes stay.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason in errno.
+ */
+int __wrap_file_cut(FILE *stream, size_t length);
+
+/** {@inheritdoc} */
+int __wrap_file_cut(FILE *stream, size_t length) {
+  if (cut_error != 0) {
+    errno = cut_error;
+    return 1;
+  }
+  return __real_file_cut(stream, length);
+}
 
 /**
  * What came from a file.
@@ -420,8 +462,8 @@ static int compare_parts(const struct taken_parts *parts, size_t line_count, con
 
 /**
  * Check a file that was cut off behind its first lines. The run goes on with the parts
- * whose line end is there, in the same file. A new part takes the place of the piece that
- * was cut off, and what is left of the piece doesn't matter when the run goes on again.
+ * whose line end is there, in the same file. The piece that was cut off is gone before a new
+ * part comes, and the run can go on again.
  *
  * @param const struct cut_file *cut
  *   The file.
@@ -444,7 +486,7 @@ static int check_cut_parts(const struct cut_file *cut, const char *new_cell) {
   (void)snprintf(kept_cell, sizeof(kept_cell), "%s|", new_cell);
   struct cut_file expected = *cut;
   memcpy(&expected.bytes[complete_length], new_line, new_length);
-  expected.length = (complete_length + new_length > cut->length) ? (complete_length + new_length) : cut->length;
+  expected.length = complete_length + new_length;
 
   struct stat before = {.st_ino = 0};
   struct stat after = {.st_ino = 0};
@@ -455,7 +497,7 @@ static int check_cut_parts(const struct cut_file *cut, const char *new_cell) {
   wrong_count += (checkpoint_count(TEST_PATH, &counted) != CHECKPOINT_STOPPED) || (counted != line_count);
   struct checkpoint *checkpoint = checkpoint_resume(&test_run, take_part, &parts, parts.is_finished);
   wrong_count += compare_parts(&parts, line_count, NULL);
-  wrong_count += (test_files_are_bytes(cut->bytes, cut->length) == 0);
+  wrong_count += (test_files_are_bytes(cut->bytes, complete_length) == 0);
   wrong_count += checkpoint_add(checkpoint, 2, &new_cell, 1);
   wrong_count += (test_files_are_bytes(expected.bytes, expected.length) == 0);
   wrong_count += checkpoint_close(checkpoint, 0);
@@ -897,7 +939,7 @@ static int check_disk_that_fills(const char *second_cell) {
 
 /**
  * Check a disk that is full when a run goes on: the run begins, its next part can't be
- * written, and the file is as it was, with the piece that was cut off.
+ * written, and the file has every complete line.
  *
  * @return int
  *   The number of failed checks.
@@ -920,7 +962,27 @@ static int check_full_disk_later(void) {
   empty_disk(descriptor, kept_descriptor);
   wrong_count += checkpoint_close(checkpoint, 0);
   wrong_count += (kept_messages_are(MESSAGE_START "cannot write '" TEST_PATH "': No space left on device.\n") == 0);
-  return test_files_report("checkpoint_resume()", wrong_count, text, "a full disk doesn't keep a run from going on, and changes nothing");
+  return test_files_report("checkpoint_resume()", wrong_count, FIRST_LINES THREE_PARTS, "a full disk doesn't keep a run from going on, and no part is lost");
+}
+
+/**
+ * Check a file that can't be cut: it is refused, no part is marked, and nothing is lost.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_failed_cut(void) {
+  static const int no_marks[PART_COUNT] = {0};
+  static const char text[] = FIRST_LINES THREE_PARTS "1,0.0031";
+  struct taken_parts parts = {.is_finished = {5, 5, 5, 5, 5}};
+  int wrong_count = test_files_write(text);
+  wrong_count += kept_messages_start();
+  cut_error = EIO;
+  wrong_count += (checkpoint_resume(&test_run, take_part, &parts, parts.is_finished) != NULL);
+  cut_error = 0;
+  wrong_count += (kept_messages_are(MESSAGE_START "cannot write '" TEST_PATH "': Input/output error.\n") == 0);
+  wrong_count += (memcmp(parts.is_finished, no_marks, sizeof(no_marks)) != 0);
+  return test_files_report("checkpoint_resume()", wrong_count, text, "a file that can't be cut");
 }
 
 /**
@@ -967,6 +1029,7 @@ int run_checkpoint_unit_tests(void) {
   failures += check_disk_that_fills("1");
   failures += check_disk_that_fills(long_cell);
   failures += check_full_disk_later();
+  failures += check_failed_cut();
   failures += check_unwritable_files();
   failures += check_failed_closes();
   return (failures == 0) ? EXIT_SUCCESS : EXIT_FAILURE;

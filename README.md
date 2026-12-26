@@ -25,7 +25,8 @@ parts that were running are lost.
   when its first lines are complete. A stop at that moment, or a full disk,
   leaves the earlier one.
 - **A second stop loses no more than the first:** a run goes on in the same
-  file, and writes nothing before its next part.
+  file. It only takes away what was cut off, and writes nothing before its next
+  part.
 - **A full disk spoils nothing:** after a part that couldn't be written, no
   other one is, because it would stand behind a piece of a line.
 - **A person can read the file:**
