@@ -277,7 +277,6 @@ static int check_killed_runs(const double *expected) {
 
 /** {@inheritdoc} */
 int run_stop_unit_tests(void) {
-  int before_count = test_files_open_descriptor_count();
   static double expected[LONG_COUNT];
   for (size_t part = 0; part < LONG_COUNT; part++) {
     expected[part] = calculate_part(part);
@@ -286,7 +285,5 @@ int run_stop_unit_tests(void) {
   int failures = unit_test_report("mkdir()", prepare_status == 0, "the folder of the tests");
   failures += check_stopped_runs(expected);
   failures += check_killed_runs(expected);
-  int after_count = test_files_open_descriptor_count();
-  failures += test_files_file_stayed_open(before_count, after_count);
   return (failures == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

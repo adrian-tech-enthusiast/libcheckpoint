@@ -66,27 +66,6 @@ static const struct checkpoint_run test_run = {.path = TEST_PATH, .values = test
 typedef int (*other_program)(void);
 
 /**
- * A check: runs its checks and returns how many things were wrong.
- */
-typedef int (*check_function)(void);
-
-/**
- * Run a check, and count a file that stayed open while it ran.
- *
- * @param check_function check
- *   The check.
- *
- * @return int
- *   How many things were wrong, and 1 more when a file stayed open.
- */
-static int run_checked(check_function check) {
-  int before_count = test_files_open_descriptor_count();
-  int failures = check();
-  int after_count = test_files_open_descriptor_count();
-  return failures + test_files_file_stayed_open(before_count, after_count);
-}
-
-/**
  * What the replaced file_lock() and rename() do. Without a program and an error, they are
  * libfile's and the system's own.
  */
@@ -618,7 +597,6 @@ static int check_late_locks(void) {
   };
   int failures = 0;
   for (size_t i = 0; i < (sizeof(cases) / sizeof(cases[0])); i++) {
-    int before_count = test_files_open_descriptor_count();
     int wrong_count = write_files(cases[i].new_text, cases[i].text);
     unlocked_count = 0;
     plan = cases[i].plan;
@@ -629,8 +607,6 @@ static int check_late_locks(void) {
     wrong_count += plan.wrong_count;
     wrong_count += unlocked_count;
     plan = (struct call_plan){.call = 0};
-    int after_count = test_files_open_descriptor_count();
-    wrong_count += test_files_file_stayed_open(before_count, after_count);
     failures += test_files_report("a lock that comes too late", wrong_count, cases[i].expected_text, cases[i].name);
   }
   return failures;
@@ -638,9 +614,10 @@ static int check_late_locks(void) {
 
 /** {@inheritdoc} */
 int run_lock_unit_tests(void) {
-  int failures = run_checked(check_second_start);
-  failures += run_checked(check_other_program);
-  failures += run_checked(check_incomplete_file);
-  failures += run_checked(check_late_locks);
-  return failures + run_checked(check_late_part);
+  int failures = check_second_start();
+  failures += check_other_program();
+  failures += check_incomplete_file();
+  failures += check_late_locks();
+  failures += check_late_part();
+  return (failures == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

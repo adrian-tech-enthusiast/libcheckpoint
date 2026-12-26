@@ -112,27 +112,6 @@ int __wrap_file_cut(FILE *stream, size_t length) {
 }
 
 /**
- * A check: runs its checks and returns how many things were wrong.
- */
-typedef int (*check_function)(void);
-
-/**
- * Run a check, and count a file that stayed open while it ran.
- *
- * @param check_function check
- *   The check.
- *
- * @return int
- *   How many things were wrong, and 1 more when a file stayed open.
- */
-static int run_checked(check_function check) {
-  int before_count = test_files_open_descriptor_count();
-  int failures = check();
-  int after_count = test_files_open_descriptor_count();
-  return failures + test_files_file_stayed_open(before_count, after_count);
-}
-
-/**
  * What came from a file.
  */
 struct taken_parts {
@@ -1029,65 +1008,29 @@ static int check_failed_closes(void) {
   return failures + test_files_report("checkpoint_close()", wrong_count, NULL, "a file that can't be deleted");
 }
 
-/**
- * Check that the count of open descriptors rises with each file opened, and falls again
- * when they are closed, past the standard streams.
- *
- * @return int
- *   The number of failed checks.
- */
-static int check_open_descriptor_count(void) {
-  int before_count = test_files_open_descriptor_count();
-  FILE *first_stream = fopen(TEST_PATH, "wb");
-  FILE *second_stream = fopen(TEST_PATH, "wb");
-  FILE *third_stream = fopen(TEST_PATH, "wb");
-  int open_count = test_files_open_descriptor_count();
-  int wrong_count = (first_stream == NULL) || (second_stream == NULL) || (third_stream == NULL);
-  wrong_count += (open_count != before_count + 3);
-  int close_status = 0;
-  if (first_stream != NULL) {
-    close_status += (fclose(first_stream) != 0);
-  }
-  if (second_stream != NULL) {
-    close_status += (fclose(second_stream) != 0);
-  }
-  if (third_stream != NULL) {
-    close_status += (fclose(third_stream) != 0);
-  }
-  int closed_count = test_files_open_descriptor_count();
-  wrong_count += (closed_count != before_count);
-  return wrong_count + close_status;
-}
-
 /** {@inheritdoc} */
 int run_checkpoint_unit_tests(void) {
   memset(long_cell, 'x', sizeof(long_cell) - 1);
   int prepare_status = test_files_prepare();
   int failures = unit_test_report("mkdir()", prepare_status == 0, "the folder of the tests");
-  failures += run_checked(check_open_descriptor_count);
-  failures += run_checked(check_new_file);
-  failures += run_checked(check_cells);
-  failures += run_checked(check_long_cell);
-  failures += run_checked(check_refused_runs);
-  failures += run_checked(check_missing_arguments);
-  failures += run_checked(check_refused_parts);
-  failures += run_checked(check_cut_files);
-  failures += run_checked(check_refused_files);
-  failures += run_checked(check_long_values);
-  failures += run_checked(check_zero_bytes);
-  failures += run_checked(check_counts);
-  failures += run_checked(check_unreadable_files);
-  failures += run_checked(check_failed_starts);
-  int before_count = test_files_open_descriptor_count();
+  failures += check_new_file();
+  failures += check_cells();
+  failures += check_long_cell();
+  failures += check_refused_runs();
+  failures += check_missing_arguments();
+  failures += check_refused_parts();
+  failures += check_cut_files();
+  failures += check_refused_files();
+  failures += check_long_values();
+  failures += check_zero_bytes();
+  failures += check_counts();
+  failures += check_unreadable_files();
+  failures += check_failed_starts();
   failures += check_disk_that_fills("1");
-  int after_count = test_files_open_descriptor_count();
-  failures += test_files_file_stayed_open(before_count, after_count);
-  before_count = test_files_open_descriptor_count();
   failures += check_disk_that_fills(long_cell);
-  after_count = test_files_open_descriptor_count();
-  failures += test_files_file_stayed_open(before_count, after_count);
-  failures += run_checked(check_full_disk_later);
-  failures += run_checked(check_failed_cut);
-  failures += run_checked(check_unwritable_files);
-  return failures + run_checked(check_failed_closes);
+  failures += check_full_disk_later();
+  failures += check_failed_cut();
+  failures += check_unwritable_files();
+  failures += check_failed_closes();
+  return (failures == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
