@@ -9,6 +9,7 @@
 #include <allocator_counter.h>
 #include <test.h>
 #include "../include/checkpoint.h"
+#include "kept_messages.h"
 #include "memory_unit_tests.h"
 #include "test_files.h"
 
@@ -17,6 +18,11 @@
  */
 #define FILE_BEFORE "seed: 7\n1,a,b\n"
 #define FILE_AFTER FILE_BEFORE "0,a,b\n"
+
+/**
+ * What is logged when the file can't be read, because the memory is missing.
+ */
+#define READ_MESSAGE "ERROR checkpoint: cannot read '" TEST_PATH "': Cannot allocate memory.\n"
 
 /**
  * How many parts the run has.
@@ -67,6 +73,21 @@ static int take_every_part(size_t part, const char *const *cells, size_t cell_co
 }
 
 /**
+ * Stop to keep the messages, and look whether a failure has given its reason, once.
+ *
+ * @param int is_done
+ *   1 when the call went well, and 0 when it failed.
+ *
+ * @return int
+ *   0 when there was one message for a failure, and none otherwise; else 1.
+ */
+static int compare_message_count(int is_done) {
+  size_t count = kept_messages_count();
+  size_t expected_count = (is_done != 0) ? 0 : 1;
+  return (count == expected_count) ? 0 : 1;
+}
+
+/**
  * Start a new file: an allocator_job.
  *
  * @param void *context
@@ -77,12 +98,14 @@ static int take_every_part(size_t part, const char *const *cells, size_t cell_co
  */
 static enum allocator_job_result create_file(void *context) {
   (void)context;
-  int write_status = test_files_write(FILE_BEFORE);
-  struct checkpoint *checkpoint = checkpoint_create(&test_run);
-  int is_created = (checkpoint != NULL);
-  int close_status = checkpoint_close(checkpoint, 0);
-  int is_right = test_files_are((is_created != 0) ? "seed: 7\n" : FILE_BEFORE);
-  if ((write_status != 0) || (close_status != 0) || (is_right == 0)) {
+  int wrong_count = test_files_write(FILE_BEFORE);
+  wrong_count += kept_messages_start();
+  struct checkpoint *checkpoint = checkpoint_overwrite(&test_run);
+  int is_created = checkpoint != NULL;
+  wrong_count += compare_message_count(is_created);
+  wrong_count += !test_files_are((is_created != 0) ? "seed: 7\n" : FILE_BEFORE);
+  wrong_count += checkpoint_close(checkpoint);
+  if (wrong_count != 0) {
     return ALLOCATOR_JOB_WRONG;
   }
   return (is_created != 0) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_FAILED;
@@ -95,18 +118,20 @@ static enum allocator_job_result create_file(void *context) {
  *   Not used.
  *
  * @return enum allocator_job_result
- *   ALLOCATOR_JOB_FAILED when the function fails, no part is marked, and the file is as it
- *   was.
+ *   ALLOCATOR_JOB_FAILED when the function fails, and the file is as it was.
  */
 static enum allocator_job_result resume_file(void *context) {
   (void)context;
-  int is_finished[PART_COUNT] = {5, 5, 5};
   int wrong_count = test_files_write(FILE_BEFORE);
-  struct checkpoint *checkpoint = checkpoint_resume(&test_run, take_every_part, NULL, is_finished);
-  int is_resumed = (checkpoint != NULL);
-  wrong_count += checkpoint_close(checkpoint, 0);
-  wrong_count += (test_files_are(FILE_BEFORE) == 0);
-  wrong_count += (is_finished[0] != 0) || (is_finished[1] != is_resumed) || (is_finished[2] != 0);
+  wrong_count += kept_messages_start();
+  struct checkpoint *checkpoint = checkpoint_resume(&test_run, take_every_part, NULL);
+  int is_resumed = checkpoint != NULL;
+  wrong_count += compare_message_count(is_resumed);
+  if (is_resumed != 0) {
+    wrong_count += checkpoint_has_part(checkpoint, 0) || !checkpoint_has_part(checkpoint, 1);
+  }
+  wrong_count += checkpoint_close(checkpoint);
+  wrong_count += !test_files_are(FILE_BEFORE);
   if (wrong_count != 0) {
     return ALLOCATOR_JOB_WRONG;
   }
@@ -125,13 +150,12 @@ static enum allocator_job_result resume_file(void *context) {
  */
 static enum allocator_job_result add_part(void *context) {
   (void)context;
-  int is_finished[PART_COUNT];
   int write_status = test_files_write(FILE_BEFORE);
-  struct checkpoint *checkpoint = checkpoint_resume(&test_run, take_every_part, NULL, is_finished);
-  int is_added = (checkpoint != NULL) && (checkpoint_add(checkpoint, 0, test_cells, 2) == 0);
-  int close_status = checkpoint_close(checkpoint, 0);
+  struct checkpoint *checkpoint = checkpoint_resume(&test_run, take_every_part, NULL);
+  int is_added = checkpoint != NULL && checkpoint_add(checkpoint, 0, test_cells, 2) == 0;
+  int close_status = checkpoint_close(checkpoint);
   int is_right = test_files_are((is_added != 0) ? FILE_AFTER : FILE_BEFORE);
-  if ((write_status != 0) || (close_status != 0) || (is_right == 0)) {
+  if (write_status != 0 || close_status != 0 || is_right == 0) {
     return ALLOCATOR_JOB_WRONG;
   }
   return (is_added != 0) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_FAILED;
@@ -149,12 +173,17 @@ static enum allocator_job_result add_part(void *context) {
 static enum allocator_job_result count_parts(void *context) {
   (void)context;
   size_t count = 99;
-  int write_status = test_files_write(FILE_BEFORE);
+  int wrong_count = test_files_write(FILE_BEFORE);
+  wrong_count += kept_messages_start();
   enum checkpoint_status status = checkpoint_count(TEST_PATH, &count);
-  if ((write_status == 0) && (status == CHECKPOINT_STOPPED) && (count == 1)) {
+  int is_counted = status == CHECKPOINT_STOPPED;
+  // Only the text of the file needs memory.
+  wrong_count += !kept_messages_are((is_counted != 0) ? "" : READ_MESSAGE);
+  if (wrong_count == 0 && is_counted != 0 && count == 1) {
     return ALLOCATOR_JOB_DONE;
   }
-  return ((status == CHECKPOINT_FAILURE) && (count == 99)) ? ALLOCATOR_JOB_FAILED : ALLOCATOR_JOB_WRONG;
+  int is_refused = status == CHECKPOINT_FAILURE && count == 0;
+  return (wrong_count == 0 && is_refused != 0) ? ALLOCATOR_JOB_FAILED : ALLOCATOR_JOB_WRONG;
 }
 
 /**
@@ -180,7 +209,7 @@ struct memory_case {
 /** {@inheritdoc} */
 int run_memory_unit_tests(struct allocator_counter *counter) {
   static const struct memory_case cases[] = {
-    {"checkpoint_create()", create_file},
+    {"checkpoint_overwrite()", create_file},
     {"checkpoint_resume()", resume_file},
     {"checkpoint_add()", add_part},
     {"checkpoint_count()", count_parts},
@@ -190,7 +219,7 @@ int run_memory_unit_tests(struct allocator_counter *counter) {
   for (size_t i = 0; i < (sizeof(cases) / sizeof(cases[0])); i++) {
     struct allocator_counter_report report = allocator_counter_fail_each(counter, cases[i].job, NULL, MOST_ROUNDS);
     printf("%s asked for memory %zu times.\n", cases[i].name, report.failed_count);
-    failures += unit_test_report(cases[i].name, (report.failed_count > 0) && (report.wrong_count == 0), "each request for memory fails once");
+    failures += unit_test_report(cases[i].name, report.failed_count > 0 && report.wrong_count == 0, "each request for memory fails once");
   }
   prepare_status = test_files_prepare();
   failures += test_files_report("unlink()", prepare_status, NULL, "the files of the tests are gone");

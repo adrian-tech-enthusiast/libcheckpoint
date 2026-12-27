@@ -1,8 +1,13 @@
+/**
+ * @file lock_unit_tests.h
+ * @brief Tests that only one program has the file of a run.
+ */
+
 #ifndef LOCK_UNIT_TESTS_H
 #define LOCK_UNIT_TESTS_H
 
 /**
- * Runs the tests of the locks.
+ * Run the tests of the locks.
  *
  * @return int
  *   EXIT_SUCCESS when every test passed, otherwise EXIT_FAILURE.

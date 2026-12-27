@@ -36,11 +36,19 @@ struct checkpoint {
   size_t part_count;
 
   /**
-   * For each part, 1 when it is in the file.
+   * For each part, 1 when it was in the file or was given to checkpoint_add(), also when
+   * its write failed.
    *
-   * @var unsigned char *is_written.
+   * @var unsigned char *is_given.
    */
-  unsigned char *is_written;
+  unsigned char *is_given;
+
+  /**
+   * How many parts are in the file.
+   *
+   * @var size_t written_count.
+   */
+  size_t written_count;
 
   /**
    * The most cells of a part.

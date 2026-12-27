@@ -9,19 +9,19 @@
 #include <stdio.h>
 
 /**
- * Write the first lines of a file under another name, and then give it its own: the file
- * that is there stays complete until the new one is.
+ * Open a file to read and to write it, if there is one. Nothing is written, and it isn't
+ * locked.
  *
  * @param const char *path
  *   The path of the file.
- * @param const char *text
- *   The lines.
+ * @param FILE **stream_out
+ *   Receives the open file, which the caller closes; NULL when there is none, and after a
+ *   failure.
  *
- * @return FILE*
- *   The open and locked file, which the caller closes. NULL on failure, with the reason
- *   logged, no new file left, and the earlier one as it was.
+ * @return int
+ *   0 on success, also without a file; otherwise 1, with the reason logged.
  */
-FILE *checkpoint_start_file(const char *path, const char *text);
+int checkpoint_open_file(const char *path, FILE **stream_out);
 
 /**
  * Open and lock the file of a run that was stopped. Nothing is written.
@@ -33,6 +33,36 @@ FILE *checkpoint_start_file(const char *path, const char *text);
  *   The open file, which the caller closes; NULL on failure, with the reason logged.
  */
 FILE *checkpoint_open_stopped_file(const char *path);
+
+/**
+ * Start the file of a new run where there is none. It gets its name when its first lines are
+ * on the disk.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param const char *text
+ *   The first lines.
+ *
+ * @return FILE*
+ *   The open and locked file, which the caller closes. NULL on failure, with the reason
+ *   logged, and a file that is there as it was.
+ */
+FILE *checkpoint_create_file(const char *path, const char *text);
+
+/**
+ * Start the file of a new run, in the place of an earlier one if there is one. That one stays
+ * complete, and locked, until the new one has its name.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param const char *text
+ *   The first lines.
+ *
+ * @return FILE*
+ *   The open and locked file, which the caller closes. NULL on failure, with the reason
+ *   logged, and the earlier file as it was.
+ */
+FILE *checkpoint_overwrite_file(const char *path, const char *text);
 
 /**
  * Read a file up to its last line end: what follows was cut off when the run was stopped.

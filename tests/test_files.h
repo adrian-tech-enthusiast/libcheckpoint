@@ -13,7 +13,27 @@
  */
 #define TEST_FOLDER "build/checkpoint-test"
 #define TEST_PATH TEST_FOLDER "/run.txt"
-#define TEST_NEW_PATH TEST_PATH ".new"
+#define TEST_NEW_PATH TEST_PATH ".unfinished"
+
+/**
+ * A disk that is full for one open file, see test_files_fill_disk().
+ */
+struct full_disk {
+
+  /**
+   * The descriptor of the open file, which leads to the full disk.
+   *
+   * @var int descriptor.
+   */
+  int descriptor;
+
+  /**
+   * A second descriptor, which still leads to the file.
+   *
+   * @var int kept_descriptor.
+   */
+  int kept_descriptor;
+};
 
 /**
  * Make the folder of the tests, without files in it.
@@ -48,6 +68,54 @@ int test_files_write(const char *text);
 int test_files_write_bytes(const char *bytes, size_t length);
 
 /**
+ * Write a file at another path.
+ *
+ * @param const char *path
+ *   The path.
+ * @param const char *text
+ *   What the file holds.
+ *
+ * @return int
+ *   0 on success; otherwise 1.
+ */
+int test_files_write_to(const char *path, const char *text);
+
+/**
+ * Tell whether the file at a path has the expected text.
+ *
+ * @param const char *path
+ *   The path.
+ * @param const char *expected
+ *   The text.
+ *
+ * @return int
+ *   1 when it has; otherwise 0.
+ */
+int test_files_hold(const char *path, const char *expected);
+
+/**
+ * Let the disk be full for a file that the program has open. The part that the stream of the
+ * file still holds isn't written then either.
+ *
+ * @param struct full_disk *disk
+ *   Receives what test_files_empty_disk() needs.
+ * @param const char *path
+ *   The path of the open file.
+ *
+ * @return int
+ *   0 on success; otherwise 1, and the disk is as it was.
+ */
+int test_files_fill_disk(struct full_disk *disk, const char *path);
+
+/**
+ * Let the disk have room again.
+ *
+ * @param const struct full_disk *disk
+ *   What test_files_fill_disk() gave. After a failure, nothing happens.
+ */
+void test_files_empty_disk(const struct full_disk *disk);
+
+/**
  * Tell whether the run's file has the expected text, and whether nothing is left of the
  * name that a new file has at first.
  *
@@ -60,7 +128,7 @@ int test_files_write_bytes(const char *bytes, size_t length);
 int test_files_are(const char *expected);
 
 /**
- * The same as test_files_are(), for a file that can have zero bytes in it.
+ * Tell the same as test_files_are(), for a file that can have zero bytes in it.
  *
  * @param const char *expected
  *   The bytes; NULL when the file must not be there.

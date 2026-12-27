@@ -7,9 +7,9 @@
 #include <errno.h>
 #include <stddef.h>
 #include <stdio.h>
-#include <string.h>
 #include <allocator.h>
 #include <filehelper.h>
+#include <logger.h>
 #include <strutils.h>
 #include "../include/checkpoint.h"
 #include "checkpoint_fields.h"
@@ -19,6 +19,20 @@
 #include "run_values.h"
 
 /**
+ * Starts the file of a new run: checkpoint_create_file() refuses an earlier one, and
+ * checkpoint_overwrite_file() replaces it.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param const char *text
+ *   Its first lines.
+ *
+ * @return FILE*
+ *   The open and locked file; NULL on failure, with the reason logged.
+ */
+typedef FILE *(*file_starter)(const char *path, const char *text);
+
+/**
  * Free the memory of a file. Its stream is closed already, or was never open.
  *
  * @param struct checkpoint *checkpoint
@@ -26,7 +40,7 @@
  */
 static void free_checkpoint(struct checkpoint *checkpoint) {
   allocator_free(checkpoint->path);
-  allocator_free(checkpoint->is_written);
+  allocator_free(checkpoint->is_given);
   allocator_free(checkpoint->line);
   allocator_free(checkpoint);
 }
@@ -50,11 +64,12 @@ static struct checkpoint *prepare_checkpoint(const struct checkpoint_run *run) {
   checkpoint->path = st_copy_string(run->path);
   checkpoint->stream = NULL;
   checkpoint->part_count = run->part_count;
-  checkpoint->is_written = allocator_allocate_zeroed(run->part_count, sizeof(*checkpoint->is_written));
+  checkpoint->is_given = allocator_allocate_zeroed(run->part_count, sizeof(*checkpoint->is_given));
+  checkpoint->written_count = 0;
   checkpoint->max_cell_count = run->max_cell_count;
   checkpoint->line = allocator_allocate(run->max_cell_count + 1, sizeof(*checkpoint->line));
   checkpoint->is_broken = 0;
-  if (checkpoint->path == NULL || checkpoint->is_written == NULL || checkpoint->line == NULL) {
+  if (checkpoint->path == NULL || checkpoint->is_given == NULL || checkpoint->line == NULL) {
     checkpoint_log_reason("the memory is missing.");
     free_checkpoint(checkpoint);
     return NULL;
@@ -62,17 +77,20 @@ static struct checkpoint *prepare_checkpoint(const struct checkpoint_run *run) {
   return checkpoint;
 }
 
-/** {@inheritdoc} */
-enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out) {
-  if (path == NULL || part_count_out == NULL) {
-    checkpoint_log_reason("checkpoint_count() needs a path and a place for its answer.");
-    return CHECKPOINT_FAILURE;
-  }
+/**
+ * Count the parts in an open file.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param size_t *part_count_out
+ *   Receives the number of parts, on success only.
+ *
+ * @return enum checkpoint_status
+ *   CHECKPOINT_STOPPED on success; otherwise CHECKPOINT_FAILURE, with the reason logged.
+ */
+static enum checkpoint_status count_parts_of_file(const char *path, size_t *part_count_out) {
   int error_number = 0;
   char *text = checkpoint_read_lines(path, &error_number);
-  if (text == NULL && error_number == ENOENT) {
-    return CHECKPOINT_NONE;
-  }
   if (text == NULL) {
     checkpoint_log_read_error(path, error_number);
     return CHECKPOINT_FAILURE;
@@ -82,29 +100,63 @@ enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out
   return CHECKPOINT_STOPPED;
 }
 
+/** {@inheritdoc} */
+enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out) {
+  if (part_count_out != NULL) {
+    *part_count_out = 0;
+  }
+  if (path == NULL || part_count_out == NULL) {
+    checkpoint_log_reason("checkpoint_count() needs a path and a place for its answer.");
+    return CHECKPOINT_FAILURE;
+  }
+  // Opened as a run opens it that goes on: whoever can't do that learns it now.
+  FILE *stream = NULL;
+  if (checkpoint_open_file(path, &stream) != 0) {
+    return CHECKPOINT_FAILURE;
+  }
+  if (stream == NULL) {
+    return CHECKPOINT_NONE;
+  }
+  enum checkpoint_status status = count_parts_of_file(path, part_count_out);
+  (void)file_close(stream); // Nothing was written.
+  return status;
+}
+
 /**
  * Start the file of a new run.
  *
  * @param const struct checkpoint_run *run
  *   The run, which was checked.
+ * @param file_starter start_file
+ *   What is done with an earlier file.
  *
  * @return FILE*
  *   The open and locked file, which the caller closes; NULL on failure, with the reason
  *   logged, and an earlier file as it was.
  */
-static FILE *start_run(const struct checkpoint_run *run) {
+static FILE *start_with_first_lines(const struct checkpoint_run *run, file_starter start_file) {
   char *text = checkpoint_make_first_lines(run);
   if (text == NULL) {
     checkpoint_log_reason("the memory is missing.");
     return NULL;
   }
-  FILE *stream = checkpoint_start_file(run->path, text);
+  FILE *stream = start_file(run->path, text);
   allocator_free(text);
   return stream;
 }
 
-/** {@inheritdoc} */
-struct checkpoint *checkpoint_create(const struct checkpoint_run *run) {
+/**
+ * Check a new run, get its memory, and start its file.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ * @param file_starter start_file
+ *   What is done with an earlier file.
+ *
+ * @return struct checkpoint*
+ *   The open file; NULL on failure, with the reason logged, and an earlier file as it was.
+ */
+static struct checkpoint *start_run(const struct checkpoint_run *run, file_starter start_file) {
   const char *refusal = checkpoint_check_run(run);
   if (refusal != NULL) {
     checkpoint_log_reason(refusal);
@@ -114,12 +166,22 @@ struct checkpoint *checkpoint_create(const struct checkpoint_run *run) {
   if (checkpoint == NULL) {
     return NULL;
   }
-  checkpoint->stream = start_run(run);
+  checkpoint->stream = start_with_first_lines(run, start_file);
   if (checkpoint->stream == NULL) {
     free_checkpoint(checkpoint);
     return NULL;
   }
   return checkpoint;
+}
+
+/** {@inheritdoc} */
+struct checkpoint *checkpoint_create(const struct checkpoint_run *run) {
+  return start_run(run, checkpoint_create_file);
+}
+
+/** {@inheritdoc} */
+struct checkpoint *checkpoint_overwrite(const struct checkpoint_run *run) {
+  return start_run(run, checkpoint_overwrite_file);
 }
 
 /**
@@ -225,9 +287,9 @@ static struct checkpoint *open_and_take(const struct checkpoint_run *run, checkp
 }
 
 /** {@inheritdoc} */
-struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context, int *is_finished) {
-  if (taker == NULL || is_finished == NULL) {
-    checkpoint_log_reason("checkpoint_resume() needs a function and a place for the parts.");
+struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context) {
+  if (taker == NULL) {
+    checkpoint_log_reason("checkpoint_resume() needs a function that takes the parts.");
     return NULL;
   }
   const char *refusal = checkpoint_check_run(run);
@@ -235,17 +297,20 @@ struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoin
     checkpoint_log_reason(refusal);
     return NULL;
   }
+  return open_and_take(run, taker, context);
+}
 
-  // Every failure from here on leaves no part marked.
-  memset(is_finished, 0, run->part_count * sizeof(*is_finished));
-  struct checkpoint *checkpoint = open_and_take(run, taker, context);
+/** {@inheritdoc} */
+int checkpoint_has_part(const struct checkpoint *checkpoint, size_t part) {
   if (checkpoint == NULL) {
-    return NULL;
+    checkpoint_log_reason("checkpoint_has_part() needs an open file.");
+    return 0;
   }
-  for (size_t i = 0; i < run->part_count; i++) {
-    is_finished[i] = checkpoint->is_written[i];
+  if (part >= checkpoint->part_count) {
+    checkpoint_log_reason("checkpoint_has_part() was asked for a part that the run doesn't have.");
+    return 0;
   }
-  return checkpoint;
+  return checkpoint->is_given[part];
 }
 
 /** {@inheritdoc} */
@@ -254,13 +319,15 @@ int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const
     checkpoint_log_reason("checkpoint_add() needs an open file.");
     return 1;
   }
-  // The reason was logged when it broke.
-  if (checkpoint->is_broken != 0) {
-    return 1;
-  }
   const char *refusal = checkpoint_check_part(checkpoint, part, cells, cell_count);
   if (refusal != NULL) {
     checkpoint_log_reason(refusal);
+    return 1;
+  }
+  // The caller has the part, whatever becomes of its line.
+  checkpoint->is_given[part] = 1;
+  // The reason was logged when it broke.
+  if (checkpoint->is_broken != 0) {
     return 1;
   }
   if (checkpoint_write_part(checkpoint, part, cells, cell_count) != 0) {
@@ -268,12 +335,12 @@ int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const
     checkpoint->is_broken = 1;
     return 1;
   }
-  checkpoint->is_written[part] = 1;
+  checkpoint->written_count++;
   return 0;
 }
 
 /**
- * Delete the file of a complete run, and close it.
+ * Delete a file that nobody needs any more, and close it.
  *
  * @param const struct checkpoint *checkpoint
  *   The open file.
@@ -298,25 +365,94 @@ static int delete_and_close(const struct checkpoint *checkpoint) {
  *   The open file.
  *
  * @return int
- *   0 on success; otherwise 1, with the reason logged: a part may be lost.
+ *   0 on success; 1 when a part may be lost, with the reason logged, now or when it broke.
  */
 static int close_kept_file(const struct checkpoint *checkpoint) {
-  errno = 0;
+  // The stream remembers a write that failed earlier, so the status is 1 then too.
   int status = file_close(checkpoint->stream);
   // For a file that broke, checkpoint_add() has said it already.
-  if (status == 0 || checkpoint->is_broken != 0) {
-    return 0;
+  if (status != 0 && checkpoint->is_broken == 0) {
+    checkpoint_log_system_error("write", checkpoint->path, errno);
   }
-  checkpoint_log_system_error("write", checkpoint->path, errno);
-  return 1;
+  return status;
+}
+
+/**
+ * Close a file, and keep it when it has a part.
+ *
+ * @param const struct checkpoint *checkpoint
+ *   The open file.
+ *
+ * @return int
+ *   What checkpoint_close() gives.
+ */
+static int close_file(const struct checkpoint *checkpoint) {
+  if (checkpoint->written_count > 0) {
+    return close_kept_file(checkpoint);
+  }
+  // Without a part, there is nothing to go on with. The next start would find a run that was
+  // stopped, and ask what to do about it.
+  int status = delete_and_close(checkpoint);
+  return (status != 0 || checkpoint->is_broken != 0) ? 1 : 0;
 }
 
 /** {@inheritdoc} */
-int checkpoint_close(struct checkpoint *checkpoint, int is_complete) {
+int checkpoint_close(struct checkpoint *checkpoint) {
   if (checkpoint == NULL) {
     return 0;
   }
-  int status = (is_complete != 0) ? delete_and_close(checkpoint) : close_kept_file(checkpoint);
+  int status = close_file(checkpoint);
+  free_checkpoint(checkpoint);
+  return status;
+}
+
+/**
+ * Count the parts that a run still misses.
+ *
+ * @param const struct checkpoint *checkpoint
+ *   The open file.
+ *
+ * @return size_t
+ *   Their number.
+ */
+static size_t count_missing_parts(const struct checkpoint *checkpoint) {
+  size_t missing_count = 0;
+  for (size_t part = 0; part < checkpoint->part_count; part++) {
+    if (checkpoint->is_given[part] == 0) {
+      missing_count++;
+    }
+  }
+  return missing_count;
+}
+
+/**
+ * Log that a run can't be finished, because parts are missing.
+ *
+ * @param const struct checkpoint *checkpoint
+ *   The open file.
+ * @param size_t missing_count
+ *   How many are missing.
+ */
+static void log_missing_parts(const struct checkpoint *checkpoint, size_t missing_count) {
+  char message[CHECKPOINT_MESSAGE_SIZE];
+  const char *shown_path = st_text_end(checkpoint->path, CHECKPOINT_PATH_LENGTH);
+  int length = snprintf(message, sizeof(message), "cannot finish '%s' with %zu of its %zu parts missing.", shown_path, missing_count, checkpoint->part_count);
+  logger_log_formatted(LOGGER_ERROR, "checkpoint", message, length);
+}
+
+/** {@inheritdoc} */
+int checkpoint_finish(struct checkpoint *checkpoint) {
+  if (checkpoint == NULL) {
+    checkpoint_log_reason("checkpoint_finish() needs an open file.");
+    return 1;
+  }
+  size_t missing_count = count_missing_parts(checkpoint);
+  if (missing_count > 0) {
+    log_missing_parts(checkpoint, missing_count);
+    (void)checkpoint_close(checkpoint); // The answer is 1 already, and it logs what fails.
+    return 1;
+  }
+  int status = delete_and_close(checkpoint);
   free_checkpoint(checkpoint);
   return status;
 }

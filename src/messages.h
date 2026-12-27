@@ -7,13 +7,13 @@
 #define MESSAGES_H
 
 /**
- * The room for a message, and the most characters in one of a path, of a value's name or
- * text, and of a reason that the system gave.
+ * The room for a message, the most bytes of a path in it, and the room for what it shows of a
+ * value's name, of a value's text, and of a reason that the system gave.
  */
 #define CHECKPOINT_MESSAGE_SIZE 1024
 #define CHECKPOINT_PATH_LENGTH 450
-#define CHECKPOINT_NAME_LENGTH 60
-#define CHECKPOINT_TEXT_LENGTH 160
+#define CHECKPOINT_NAME_SIZE 61
+#define CHECKPOINT_TEXT_SIZE 161
 #define CHECKPOINT_REASON_SIZE 128
 
 /**
@@ -33,6 +33,16 @@ void checkpoint_log_reason(const char *reason);
  *   What stands behind the path in the message, such as "is in use by another program."
  */
 void checkpoint_log_about_file(const char *path, const char *text);
+
+/**
+ * Warn about a file. The run goes on.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param const char *text
+ *   What stands behind the path in the message.
+ */
+void checkpoint_warn_about_file(const char *path, const char *text);
 
 /**
  * Log what failed with a file, and why.
