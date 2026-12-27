@@ -1,0 +1,93 @@
+/**
+ * @file test_run.c
+ * @brief The two runs of the tests, and the functions that take their parts.
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include "test_files.h"
+#include "test_run.h"
+
+/**
+ * What the short run depends on.
+ */
+static const struct checkpoint_value short_values[] = {{"seed", "7"}};
+
+/**
+ * What the wide run depends on.
+ */
+static const struct checkpoint_value wide_values[] = {{"seed", "7"}, {"input", "a.txt: line 3"}};
+
+/** {@inheritdoc} */
+const struct checkpoint_run short_run = {.path = TEST_PATH, .values = short_values, .value_count = 1, .part_count = SHORT_PART_COUNT, .max_cell_count = 1};
+
+/** {@inheritdoc} */
+const struct checkpoint_run wide_run = {.path = TEST_PATH, .values = wide_values, .value_count = 2, .part_count = WIDE_PART_COUNT, .max_cell_count = WIDE_CELL_LIMIT};
+
+/** {@inheritdoc} */
+int test_run_take_any(size_t part, const char *const *cells, size_t cell_count, void *context) {
+  (void)part;
+  (void)cells;
+  (void)cell_count;
+  (void)context;
+  return 0;
+}
+
+/**
+ * Keep the cells of a part: a checkpoint_taker. It refuses a first cell "refused".
+ *
+ * @param size_t part
+ *   The part.
+ * @param const char *const *cells
+ *   Its cells.
+ * @param size_t cell_count
+ *   How many there are.
+ * @param void *context
+ *   The struct taken_parts.
+ *
+ * @return int
+ *   0 when the part was taken; otherwise 1.
+ */
+static int keep_part(size_t part, const char *const *cells, size_t cell_count, void *context) {
+  struct taken_parts *parts = context;
+  if (cell_count > 0 && strcmp(cells[0], "refused") == 0) {
+    return 1;
+  }
+  char *text = parts->cells[part];
+  size_t length = 0;
+  text[0] = '\0';
+  for (size_t i = 0; i < cell_count; i++) {
+    length += (size_t)snprintf(&text[length], CELLS_SIZE - length, "%s|", cells[i]);
+  }
+  parts->count++;
+  return 0;
+}
+
+/** {@inheritdoc} */
+struct checkpoint *test_run_start_short(void) {
+  test_files_clear();
+  return checkpoint_create(&short_run);
+}
+
+/** {@inheritdoc} */
+struct checkpoint *test_run_resume_short(void) {
+  return checkpoint_resume(&short_run, test_run_take_any, NULL);
+}
+
+/** {@inheritdoc} */
+struct checkpoint *test_run_start_wide(void) {
+  test_files_clear();
+  return checkpoint_create(&wide_run);
+}
+
+/** {@inheritdoc} */
+struct checkpoint *test_run_resume_wide(struct taken_parts *parts) {
+  return checkpoint_resume(&wide_run, keep_part, parts);
+}
+
+/** {@inheritdoc} */
+const char *test_run_long_cell(void) {
+  static char cell[LONG_CELL_LENGTH + 1];
+  memset(cell, 'x', LONG_CELL_LENGTH);
+  return cell;
+}

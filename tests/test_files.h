@@ -9,10 +9,10 @@
 #include <stddef.h>
 
 /**
- * The folder of the tests, in the folder in which they run, and the files in it.
+ * The run's file, and the name that a new one has at first. Both stand in the folder of the
+ * tests, in which the program runs.
  */
-#define TEST_FOLDER "build/checkpoint-test"
-#define TEST_PATH TEST_FOLDER "/run.txt"
+#define TEST_PATH "run.txt"
 #define TEST_NEW_PATH TEST_PATH ".unfinished"
 
 /**
@@ -36,12 +36,9 @@ struct full_disk {
 };
 
 /**
- * Make the folder of the tests, without files in it.
- *
- * @return int
- *   0 on success; otherwise 1.
+ * Take the run's file away, and the one that a new run writes at first.
  */
-int test_files_prepare(void);
+void test_files_clear(void);
 
 /**
  * Write the run's file.
@@ -53,32 +50,6 @@ int test_files_prepare(void);
  *   0 on success; otherwise 1.
  */
 int test_files_write(const char *text);
-
-/**
- * Write the run's file, also with zero bytes in it.
- *
- * @param const char *bytes
- *   What it holds.
- * @param size_t length
- *   How many bytes these are.
- *
- * @return int
- *   0 on success; otherwise 1.
- */
-int test_files_write_bytes(const char *bytes, size_t length);
-
-/**
- * Write a file at another path.
- *
- * @param const char *path
- *   The path.
- * @param const char *text
- *   What the file holds.
- *
- * @return int
- *   0 on success; otherwise 1.
- */
-int test_files_write_to(const char *path, const char *text);
 
 /**
  * Tell whether the file at a path has the expected text.

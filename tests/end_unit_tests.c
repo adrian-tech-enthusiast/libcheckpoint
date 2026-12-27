@@ -4,84 +4,45 @@
  */
 
 /**
- * For unlink(), which C11 doesn't have.
+ * For the functions for links and folders, which C11 doesn't have.
  */
 #define _POSIX_C_SOURCE 200809L
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <test.h>
 #include "../include/checkpoint.h"
 #include "end_unit_tests.h"
 #include "kept_messages.h"
+#include "planned_calls.h"
 #include "test_files.h"
+#include "test_run.h"
 
 /**
- * How many parts the tests' run has, and the line at the top of its file.
+ * The file of the short run with every part, and the file of another run at the same path.
  */
-#define PART_COUNT 3
-#define FIRST_LINE "seed: 7\n"
+#define COMPLETE_TEXT SHORT_LINE "0,a\n1,a\n2,a\n"
+#define OTHER_TEXT "seed: 8\n0,other\n"
 
 /**
- * What every message of the library begins with: its level and the source.
+ * The messages of a path without a file, and of one with another file.
  */
-#define MESSAGE_START "ERROR checkpoint: "
+#define NO_FILE_MESSAGE MESSAGE_START "cannot find '" TEST_PATH "': No such file or directory.\n"
+#define OTHER_FILE_MESSAGE MESSAGE_START "'" TEST_PATH "' isn't the file of this run any more.\n"
 
 /**
- * The messages of a file that can't be written, and of one that can't be deleted.
+ * Where the run's file is when it was moved, or when a link leads to it, and another folder.
  */
-#define FULL_DISK_MESSAGE MESSAGE_START "cannot write '" TEST_PATH "': No space left on device.\n"
-#define DELETE_MESSAGE MESSAGE_START "cannot delete '" TEST_PATH "': No such file or directory.\n"
-
-/**
- * What the tests' run depends on.
- */
-static const struct checkpoint_value test_values[] = {{"seed", "7"}};
-
-/**
- * The tests' run.
- */
-static const struct checkpoint_run test_run = {.path = TEST_PATH, .values = test_values, .value_count = 1, .part_count = PART_COUNT, .max_cell_count = 1};
+#define MOVED_PATH "moved.txt"
+#define OTHER_FOLDER "elsewhere"
 
 /**
  * The cells of each part.
  */
 static const char *const test_cells[] = {"a"};
-
-/**
- * Take a part, whatever its cells are.
- *
- * @param size_t part
- *   The part's number.
- * @param const char *const *cells
- *   Its cells.
- * @param size_t cell_count
- *   How many there are.
- * @param void *context
- *   Nothing.
- *
- * @return int
- *   0.
- */
-static int take_every_part(size_t part, const char *const *cells, size_t cell_count, void *context) {
-  (void)part;
-  (void)cells;
-  (void)cell_count;
-  (void)context;
-  return 0;
-}
-
-/**
- * Start a new run in an empty folder.
- *
- * @return struct checkpoint*
- *   The open file, which the caller closes; NULL on failure.
- */
-static struct checkpoint *start_run(void) {
-  int prepare_status = test_files_prepare();
-  return (prepare_status == 0) ? checkpoint_create(&test_run) : NULL;
-}
 
 /**
  * Compare which parts are given with those of a test.
@@ -92,11 +53,11 @@ static struct checkpoint *start_run(void) {
  *   A '1' for each part that is given, and a '0' for every other.
  *
  * @return int
- *   The number of wrong answers.
+ *   How many things were wrong.
  */
 static int compare_given_parts(const struct checkpoint *checkpoint, const char *expected) {
-  int wrong_count = 0;
-  for (size_t part = 0; part < PART_COUNT; part++) {
+  int wrong_count = checkpoint == NULL;
+  for (size_t part = 0; part < SHORT_PART_COUNT; part++) {
     int is_given = checkpoint_has_part(checkpoint, part);
     wrong_count += is_given != expected[part] - '0';
   }
@@ -104,146 +65,371 @@ static int compare_given_parts(const struct checkpoint *checkpoint, const char *
 }
 
 /**
- * Ask which parts are given: in a new run, after a part, after a refused one, and in a run that
- * goes on.
+ * Ask which parts are given: in a new run, after a part, and after a refused one.
  *
  * @return int
- *   The number of failures.
+ *   The number of failed checks.
  */
-static int check_given_parts(void) {
-  struct checkpoint *checkpoint = start_run();
+static int check_parts_of_new_run(void) {
+  struct checkpoint *checkpoint = test_run_start_short();
   int wrong_count = compare_given_parts(checkpoint, "000");
-  int failures = unit_test_report("checkpoint_has_part()", wrong_count == 0, "a new run has none");
+  int failure_count = unit_test_report("checkpoint_has_part()", wrong_count == 0, "a new run has none");
   wrong_count = checkpoint_add(checkpoint, 1, test_cells, 1);
   wrong_count += compare_given_parts(checkpoint, "010");
-  failures += unit_test_report("checkpoint_has_part()", wrong_count == 0, "a part that was added");
+  failure_count += unit_test_report("checkpoint_has_part()", wrong_count == 0, "a part that was added");
   wrong_count = checkpoint_add(checkpoint, 2, test_cells, 2) != 1;
   wrong_count += compare_given_parts(checkpoint, "010");
-  failures += unit_test_report("checkpoint_has_part()", wrong_count == 0, "a part that was refused isn't given");
-  wrong_count = checkpoint_close(checkpoint);
-
-  checkpoint = checkpoint_resume(&test_run, take_every_part, NULL);
-  wrong_count += compare_given_parts(checkpoint, "010");
-  wrong_count += kept_messages_start();
-  wrong_count += checkpoint_has_part(checkpoint, PART_COUNT);
-  wrong_count += !kept_messages_are(MESSAGE_START "checkpoint_has_part() was asked for a part that the run doesn't have.\n");
   wrong_count += checkpoint_close(checkpoint);
-  return failures + test_files_report("checkpoint_has_part()", wrong_count, FIRST_LINE "1,a\n", "a part of the file, and one that the run doesn't have");
+  return failure_count + test_files_report("checkpoint_has_part()", wrong_count, SHORT_LINE "1,a\n", "a part that was refused isn't given");
 }
 
 /**
- * Finish a run that misses two parts, and then the same run with all of them.
+ * Ask a run that goes on which parts are given.
  *
  * @return int
- *   The number of failures.
+ *   The number of failed checks.
  */
-static int check_finish(void) {
-  struct checkpoint *checkpoint = start_run();
+static int check_parts_of_old_run(void) {
+  int wrong_count = test_files_write(SHORT_LINE "1,a\n");
+  struct checkpoint *checkpoint = test_run_resume_short();
+  wrong_count += compare_given_parts(checkpoint, "010");
+  wrong_count += kept_messages_start();
+  wrong_count += checkpoint_has_part(checkpoint, SHORT_PART_COUNT);
+  wrong_count += !kept_messages_are(MESSAGE_START "checkpoint_has_part() was asked for a part that the run doesn't have.\n");
+  wrong_count += checkpoint_close(checkpoint);
+  return test_files_report("checkpoint_has_part()", wrong_count, SHORT_LINE "1,a\n", "a part of the file, and one that the run doesn't have");
+}
+
+/**
+ * Finish a run that misses two parts.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_incomplete_run(void) {
+  struct checkpoint *checkpoint = test_run_start_short();
   int wrong_count = checkpoint_add(checkpoint, 1, test_cells, 1);
   wrong_count += kept_messages_start();
   wrong_count += checkpoint_finish(checkpoint) != 1;
   wrong_count += !kept_messages_are(MESSAGE_START "cannot finish '" TEST_PATH "' with 2 of its 3 parts missing.\n");
-  int failures = test_files_report("checkpoint_finish()", wrong_count, FIRST_LINE "1,a\n", "the file stays when parts are missing");
+  return test_files_report("checkpoint_finish()", wrong_count, SHORT_LINE "1,a\n", "the file stays when parts are missing");
+}
 
-  // Parts of the file and new ones count alike.
-  checkpoint = checkpoint_resume(&test_run, take_every_part, NULL);
-  wrong_count = checkpoint_add(checkpoint, 0, test_cells, 1);
+/**
+ * Finish a run that has every part. Those of the file and new ones count alike.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_complete_run(void) {
+  int wrong_count = test_files_write(SHORT_LINE "1,a\n");
+  struct checkpoint *checkpoint = test_run_resume_short();
+  wrong_count += checkpoint_add(checkpoint, 0, test_cells, 1);
   wrong_count += checkpoint_add(checkpoint, 2, test_cells, 1);
   wrong_count += kept_messages_start();
   wrong_count += checkpoint_finish(checkpoint);
   wrong_count += !kept_messages_are("");
-  return failures + test_files_report("checkpoint_finish()", wrong_count, NULL, "the file of a complete run goes");
+  return test_files_report("checkpoint_finish()", wrong_count, NULL, "the file of a complete run goes");
 }
 
 /**
- * End runs without a part: there is nothing to go on with, so the file goes.
+ * End new runs without a part: there is nothing to go on with, so the file goes.
  *
  * @return int
- *   The number of failures.
+ *   The number of failed checks.
  */
-static int check_no_part(void) {
-  struct checkpoint *checkpoint = start_run();
+static int check_new_run_without_part(void) {
+  struct checkpoint *checkpoint = test_run_start_short();
   int wrong_count = checkpoint == NULL;
   wrong_count += checkpoint_close(checkpoint);
-  int failures = test_files_report("checkpoint_close()", wrong_count, NULL, "the file of a run without a part goes");
-
-  checkpoint = start_run();
+  int failure_count = test_files_report("checkpoint_close()", wrong_count, NULL, "the file of a run without a part goes");
+  checkpoint = test_run_start_short();
   wrong_count = kept_messages_start();
   wrong_count += checkpoint_finish(checkpoint) != 1;
   wrong_count += !kept_messages_are(MESSAGE_START "cannot finish '" TEST_PATH "' with 3 of its 3 parts missing.\n");
-  failures += test_files_report("checkpoint_finish()", wrong_count, NULL, "the file of a run without a part goes, and the run isn't complete");
+  return failure_count + test_files_report("checkpoint_finish()", wrong_count, NULL, "the file of a run without a part goes, and the run isn't complete");
+}
 
-  // A program that is killed at once leaves such a file.
+/**
+ * Go on with a file without a part, as a program leaves it that is killed at once.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_old_run_without_part(void) {
   size_t count = 99;
-  wrong_count = test_files_write(FIRST_LINE);
+  int wrong_count = test_files_write(SHORT_LINE);
   wrong_count += checkpoint_count(TEST_PATH, &count) != CHECKPOINT_STOPPED || count != 0;
-  checkpoint = checkpoint_resume(&test_run, take_every_part, NULL);
+  struct checkpoint *checkpoint = test_run_resume_short();
   wrong_count += checkpoint == NULL;
   wrong_count += checkpoint_close(checkpoint);
-  return failures + test_files_report("checkpoint_close()", wrong_count, NULL, "a run that goes on without a part leaves no file");
+  return test_files_report("checkpoint_close()", wrong_count, NULL, "a run that goes on without a part leaves no file");
 }
 
 /**
- * Calculate a run while the disk is full from its first part on.
- *
- * @param int is_finished
- *   1 to finish the run, and 0 to close it.
- *
- * @return int
- *   The number of failures.
+ * A way to end a run.
  */
-static int check_disk_that_is_full(int is_finished) {
-  struct full_disk disk;
-  struct checkpoint *checkpoint = start_run();
-  int wrong_count = test_files_fill_disk(&disk, TEST_PATH);
-  wrong_count += kept_messages_start();
-  for (size_t part = 0; part < PART_COUNT; part++) {
-    wrong_count += checkpoint_add(checkpoint, part, test_cells, 1) != 1;
-  }
-  test_files_empty_disk(&disk);
-  wrong_count += compare_given_parts(checkpoint, "111");
-  // The caller has all results. Only for a run that goes on, the file misses something.
-  int status = (is_finished != 0) ? checkpoint_finish(checkpoint) : checkpoint_close(checkpoint);
-  int expected_status = (is_finished != 0) ? 0 : 1;
-  wrong_count += status != expected_status;
-  wrong_count += !kept_messages_are(FULL_DISK_MESSAGE);
-  const char *subject = (is_finished != 0) ? "checkpoint_finish()" : "checkpoint_close()";
-  return test_files_report(subject, wrong_count, NULL, "a disk that is full from the first part on: one message, and no file is left");
-}
+struct run_end {
+
+  /**
+   * What it is, for the report.
+   *
+   * @var const char *subject.
+   */
+  const char *subject;
+
+  /**
+   * The function that ends it.
+   *
+   * @var int (*end_run)(struct checkpoint *checkpoint).
+   */
+  int (*end_run)(struct checkpoint *checkpoint);
+
+  /**
+   * How many parts the run has by then.
+   *
+   * @var size_t part_count.
+   */
+  size_t part_count;
+
+  /**
+   * What the file holds by then.
+   *
+   * @var const char *text.
+   */
+  const char *text;
+
+  /**
+   * What the file holds afterwards; NULL when it is deleted.
+   *
+   * @var const char *kept_text.
+   */
+  const char *kept_text;
+};
 
 /**
- * End runs whose file somebody else has deleted: one that is complete, and one without a part.
+ * Add the first parts of a run.
+ *
+ * @param struct checkpoint *checkpoint
+ *   The open file.
+ * @param size_t part_count
+ *   How many.
  *
  * @return int
- *   The number of failures.
+ *   How many could not be added.
  */
-static int check_deleted_file(void) {
-  struct checkpoint *checkpoint = start_run();
+static int add_parts(struct checkpoint *checkpoint, size_t part_count) {
   int wrong_count = 0;
-  for (size_t part = 0; part < PART_COUNT; part++) {
+  for (size_t part = 0; part < part_count; part++) {
     wrong_count += checkpoint_add(checkpoint, part, test_cells, 1);
   }
-  wrong_count += unlink(TEST_PATH) != 0;
-  wrong_count += kept_messages_start();
-  wrong_count += checkpoint_finish(checkpoint) != 1;
-  wrong_count += !kept_messages_are(DELETE_MESSAGE);
-  int failures = test_files_report("checkpoint_finish()", wrong_count, NULL, "a file that can't be deleted");
+  return wrong_count;
+}
 
-  checkpoint = start_run();
-  wrong_count = unlink(TEST_PATH) != 0;
-  wrong_count += kept_messages_start();
-  wrong_count += checkpoint_close(checkpoint) != 1;
-  wrong_count += !kept_messages_are(DELETE_MESSAGE);
-  return failures + test_files_report("checkpoint_close()", wrong_count, NULL, "a file without a part that can't be deleted");
+/**
+ * End a run that can't end well. It has to fail, with one message.
+ *
+ * @param const struct run_end *end
+ *   How the run ends.
+ * @param struct checkpoint *checkpoint
+ *   The open file, which is closed.
+ * @param const char *message
+ *   The message.
+ *
+ * @return int
+ *   How many things were wrong.
+ */
+static int end_with_failure(const struct run_end *end, struct checkpoint *checkpoint, const char *message) {
+  int wrong_count = kept_messages_start();
+  wrong_count += end->end_run(checkpoint) != 1;
+  return wrong_count + !kept_messages_are(message);
+}
+
+/**
+ * End a run after somebody has deleted its file.
+ *
+ * @param const struct run_end *end
+ *   How the run ends.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_deleted_file(const struct run_end *end) {
+  struct checkpoint *checkpoint = test_run_start_short();
+  int wrong_count = add_parts(checkpoint, end->part_count);
+  wrong_count += unlink(TEST_PATH) != 0;
+  wrong_count += end_with_failure(end, checkpoint, NO_FILE_MESSAGE);
+  return test_files_report(end->subject, wrong_count, NULL, "a file that somebody has deleted");
+}
+
+/**
+ * End a run after somebody has deleted its file, and another run has started at the same path.
+ *
+ * @param const struct run_end *end
+ *   How the run ends.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_other_file(const struct run_end *end) {
+  struct checkpoint *checkpoint = test_run_start_short();
+  int wrong_count = add_parts(checkpoint, end->part_count);
+  wrong_count += unlink(TEST_PATH) != 0;
+  wrong_count += test_files_write(OTHER_TEXT);
+  wrong_count += end_with_failure(end, checkpoint, OTHER_FILE_MESSAGE);
+  return test_files_report(end->subject, wrong_count, OTHER_TEXT, "the file of another run at the same path stays");
+}
+
+/**
+ * End a run after somebody has given its file another name.
+ *
+ * @param const struct run_end *end
+ *   How the run ends.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_moved_file(const struct run_end *end) {
+  struct checkpoint *checkpoint = test_run_start_short();
+  int wrong_count = add_parts(checkpoint, end->part_count);
+  wrong_count += rename(TEST_PATH, MOVED_PATH) != 0;
+  wrong_count += end_with_failure(end, checkpoint, NO_FILE_MESSAGE);
+  wrong_count += !test_files_hold(MOVED_PATH, end->text);
+  wrong_count += unlink(MOVED_PATH) != 0;
+  return test_files_report(end->subject, wrong_count, NULL, "a file that somebody has moved stays where it is");
+}
+
+/**
+ * End a run with a relative path after the program has changed its folder.
+ *
+ * @param const struct run_end *end
+ *   How the run ends.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_changed_folder(const struct run_end *end) {
+  struct checkpoint *checkpoint = test_run_start_short();
+  int wrong_count = add_parts(checkpoint, end->part_count);
+  wrong_count += mkdir(OTHER_FOLDER, 0777) != 0;
+  wrong_count += chdir(OTHER_FOLDER) != 0;
+  wrong_count += end_with_failure(end, checkpoint, NO_FILE_MESSAGE);
+  wrong_count += chdir("..") != 0;
+  wrong_count += rmdir(OTHER_FOLDER) != 0;
+  return test_files_report(end->subject, wrong_count, end->text, "a program that has changed its folder, and the file stays");
+}
+
+/**
+ * Go on with a run whose path is a symbolic link to its file, and add its first parts.
+ *
+ * @param size_t part_count
+ *   How many.
+ *
+ * @return struct checkpoint*
+ *   The open file, which the caller closes; NULL on failure.
+ */
+static struct checkpoint *resume_through_link(size_t part_count) {
+  int wrong_count = test_files_write(SHORT_LINE);
+  wrong_count += rename(TEST_PATH, MOVED_PATH) != 0;
+  wrong_count += symlink(MOVED_PATH, TEST_PATH) != 0;
+  struct checkpoint *checkpoint = test_run_resume_short();
+  wrong_count += add_parts(checkpoint, part_count);
+  if (wrong_count != 0) {
+    printf("%d things were wrong with the run through a link.\n", wrong_count);
+  }
+  return checkpoint;
+}
+
+/**
+ * End a run that has its file through a symbolic link. When the end deletes something, it is
+ * the link, and the file behind it stays.
+ *
+ * @param const struct run_end *end
+ *   How the run ends.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_link(const struct run_end *end) {
+  struct checkpoint *checkpoint = resume_through_link(end->part_count);
+  int wrong_count = checkpoint == NULL;
+  wrong_count += end->end_run(checkpoint);
+  wrong_count += !test_files_hold(MOVED_PATH, end->text);
+  int failure_count = test_files_report(end->subject, wrong_count, end->kept_text, "a link to the file: what stands behind it stays");
+  int unlink_status = unlink(MOVED_PATH);
+  test_files_clear(); // The next test would write through a link that is left.
+  return failure_count + (unlink_status != 0);
+}
+
+/**
+ * End a run through a symbolic link after somebody has deleted the file behind it. The link
+ * stays, because it doesn't lead to the run's file any more.
+ *
+ * @param const struct run_end *end
+ *   How the run ends.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_link_to_deleted_file(const struct run_end *end) {
+  struct checkpoint *checkpoint = resume_through_link(end->part_count);
+  int wrong_count = unlink(MOVED_PATH) != 0;
+  wrong_count += end_with_failure(end, checkpoint, NO_FILE_MESSAGE);
+  wrong_count += unlink(TEST_PATH) != 0;
+  return test_files_report(end->subject, wrong_count, NULL, "a link whose file somebody has deleted stays");
+}
+
+/**
+ * End a run while the system doesn't let its file be deleted.
+ *
+ * @param const struct run_end *end
+ *   How the run ends. That deletes the file.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_failed_delete(const struct run_end *end) {
+  struct checkpoint *checkpoint = test_run_start_short();
+  int wrong_count = add_parts(checkpoint, end->part_count);
+  planned_calls_start((struct call_plan){.delete_error = EACCES});
+  wrong_count += end_with_failure(end, checkpoint, MESSAGE_START "cannot delete '" TEST_PATH "': Permission denied.\n");
+  (void)planned_calls_stop(); // The message says that the plan was followed.
+  return test_files_report(end->subject, wrong_count, end->text, "a file that can't be deleted");
+}
+
+/**
+ * End a run in each way, whatever has become of the file at its path.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_paths_at_the_end(void) {
+  static const struct run_end ends[] = {
+    {"checkpoint_finish()", checkpoint_finish, SHORT_PART_COUNT, COMPLETE_TEXT, NULL},
+    {"checkpoint_close() without a part", checkpoint_close, 0, SHORT_LINE, NULL},
+    {"checkpoint_close() with a part", checkpoint_close, 1, SHORT_LINE "0,a\n", SHORT_LINE "0,a\n"},
+  };
+  int failure_count = 0;
+  for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
+    failure_count += check_deleted_file(&ends[i]);
+    failure_count += check_other_file(&ends[i]);
+    failure_count += check_moved_file(&ends[i]);
+    failure_count += check_changed_folder(&ends[i]);
+    failure_count += check_link(&ends[i]);
+    failure_count += check_link_to_deleted_file(&ends[i]);
+  }
+  failure_count += check_failed_delete(&ends[0]);
+  return failure_count + check_failed_delete(&ends[1]);
 }
 
 /** {@inheritdoc} */
 int run_end_unit_tests(void) {
-  int failures = check_given_parts();
-  failures += check_finish();
-  failures += check_no_part();
-  failures += check_disk_that_is_full(0);
-  failures += check_disk_that_is_full(1);
-  failures += check_deleted_file();
-  return (failures == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  int failure_count = check_parts_of_new_run();
+  failure_count += check_parts_of_old_run();
+  failure_count += check_incomplete_run();
+  failure_count += check_complete_run();
+  failure_count += check_new_run_without_part();
+  failure_count += check_old_run_without_part();
+  failure_count += check_paths_at_the_end();
+  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

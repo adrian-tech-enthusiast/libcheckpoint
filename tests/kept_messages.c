@@ -9,6 +9,11 @@
 #include "kept_messages.h"
 
 /**
+ * The room for the messages of a list.
+ */
+#define LIST_SIZE 2048
+
+/**
  * The recorder of the test that runs.
  */
 static struct logger_recorder recorder;
@@ -27,6 +32,17 @@ int kept_messages_are(const char *expected) {
   }
   int stop_status = logger_recorder_stop(&recorder);
   return is_same && stop_status == 0;
+}
+
+/** {@inheritdoc} */
+int kept_messages_are_reasons(const char *const *reasons, size_t reason_count) {
+  char expected[LIST_SIZE] = "";
+  size_t length = 0;
+  for (size_t i = 0; i < reason_count; i++) {
+    int message_length = snprintf(&expected[length], sizeof(expected) - length, MESSAGE_START "%s\n", reasons[i]);
+    length += (size_t)message_length;
+  }
+  return kept_messages_are(expected);
 }
 
 /** {@inheritdoc} */

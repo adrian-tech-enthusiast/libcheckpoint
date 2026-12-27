@@ -1,6 +1,6 @@
 /**
  * @file planned_calls.h
- * @brief Replaces four functions of libfile, so that a test can let them fail, or let another
+ * @brief Replaces five functions of libfile, so that a test can let them fail, or let another
  *   program do something just before.
  */
 
@@ -54,6 +54,20 @@ struct call_plan {
    * @var int cut_error.
    */
   int cut_error;
+
+  /**
+   * The error of file_delete(). The file stays.
+   *
+   * @var int delete_error.
+   */
+  int delete_error;
+
+  /**
+   * The error of file_close(). The file is closed all the same.
+   *
+   * @var int close_error.
+   */
+  int close_error;
 };
 
 /**

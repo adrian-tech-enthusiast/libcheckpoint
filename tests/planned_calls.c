@@ -1,6 +1,6 @@
 /**
  * @file planned_calls.c
- * @brief Replaces four functions of libfile, so that a test can let them fail, or let another
+ * @brief Replaces five functions of libfile, so that a test can let them fail, or let another
  *   program do something just before.
  */
 
@@ -50,7 +50,7 @@ int __wrap_file_lock(FILE *stream);
 int __real_file_delete(const char *path);
 
 /**
- * Delete a file, and count it when nobody has locked it.
+ * Delete a file, unless the plan has an error for it, and count it when nobody has locked it.
  *
  * @param const char *path
  *   Its path.
@@ -113,6 +113,28 @@ FILE *__real_file_draft_finish_open(struct file_draft *draft, enum file_sync syn
  */
 FILE *__wrap_file_draft_finish_open(struct file_draft *draft, enum file_sync sync);
 
+/**
+ * Call libfile's own file_close().
+ *
+ * @param FILE *stream
+ *   The open file.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason in errno.
+ */
+int __real_file_close(FILE *stream);
+
+/**
+ * Close a file, and say what the plan says.
+ *
+ * @param FILE *stream
+ *   The open file.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason in errno.
+ */
+int __wrap_file_close(FILE *stream);
+
 /** {@inheritdoc} */
 void planned_calls_start(struct call_plan plan) {
   current_plan = plan;
@@ -163,6 +185,10 @@ static void count_unlocked_file(const char *path) {
 /** {@inheritdoc} */
 int __wrap_file_delete(const char *path) {
   count_unlocked_file(path);
+  if (current_plan.delete_error != 0) {
+    errno = current_plan.delete_error;
+    return 1;
+  }
   return __real_file_delete(path);
 }
 
@@ -173,6 +199,16 @@ int __wrap_file_cut(FILE *stream, size_t length) {
     return 1;
   }
   return __real_file_cut(stream, length);
+}
+
+/** {@inheritdoc} */
+int __wrap_file_close(FILE *stream) {
+  int status = __real_file_close(stream);
+  if (current_plan.close_error != 0) {
+    errno = current_plan.close_error;
+    return 1;
+  }
+  return status;
 }
 
 /** {@inheritdoc} */

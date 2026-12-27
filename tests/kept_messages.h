@@ -9,6 +9,11 @@
 #include <stddef.h>
 
 /**
+ * What every message of the library about a failure begins with: its level and the source.
+ */
+#define MESSAGE_START "ERROR checkpoint: "
+
+/**
  * Keep every message from here on, in place of the ones that were kept before.
  *
  * @return int
@@ -28,6 +33,19 @@ int kept_messages_start(void);
  *   1 when it is the same; otherwise 0, and what was kept is printed.
  */
 int kept_messages_are(const char *expected);
+
+/**
+ * Stop, and compare what was kept with a list of failures.
+ *
+ * @param const char *const *reasons
+ *   The reason of each message, in their order, without MESSAGE_START and the line end.
+ * @param size_t reason_count
+ *   How many there are. Together, they are shorter than 2,000 characters.
+ *
+ * @return int
+ *   1 when they are the same; otherwise 0, and what was kept is printed.
+ */
+int kept_messages_are_reasons(const char *const *reasons, size_t reason_count);
 
 /**
  * Stop, and count what was kept.

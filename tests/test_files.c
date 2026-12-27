@@ -4,11 +4,10 @@
  */
 
 /**
- * For mkdir() and unlink(), which C11 doesn't have.
+ * For the functions for descriptors, and for lstat() and unlink(), which C11 doesn't have.
  */
 #define _POSIX_C_SOURCE 200809L
 
-#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,73 +17,26 @@
 #include "test_files.h"
 
 /**
- * The room for the text of a file.
- */
-#define FILE_TEXT_SIZE 65536
-
-/**
  * The largest descriptor that is looked at: far more than the tests have open.
  */
 #define DESCRIPTOR_LIMIT 255
 
 /** {@inheritdoc} */
-int test_files_prepare(void) {
-  // The folder of the build is there already, unless DEV_PREFIX leaves it out.
-  (void)mkdir("build", 0777);
-  int status = mkdir(TEST_FOLDER, 0777);
-  if (status != 0 && errno != EEXIST) {
-    return 1;
-  }
+void test_files_clear(void) {
   (void)unlink(TEST_PATH); // Mostly there is none.
   (void)unlink(TEST_NEW_PATH);
-  return 0;
-}
-
-/**
- * Write a file.
- *
- * @param const char *path
- *   Its path.
- * @param const char *bytes
- *   What it holds.
- * @param size_t length
- *   How many bytes these are.
- *
- * @return int
- *   0 on success; otherwise 1.
- */
-static int write_file(const char *path, const char *bytes, size_t length) {
-  FILE *stream = fopen(path, "wb");
-  if (stream == NULL) {
-    return 1;
-  }
-  size_t written_length = fwrite(bytes, 1, length, stream);
-  int close_status = fclose(stream);
-  return (written_length == length && close_status == 0) ? 0 : 1;
 }
 
 /** {@inheritdoc} */
-int test_files_write_bytes(const char *bytes, size_t length) {
-  return write_file(TEST_PATH, bytes, length);
-}
-
-/** {@inheritdoc} */
-int test_files_write_to(const char *path, const char *text) {
+int test_files_write(const char *text) {
   size_t length = strlen(text);
-  return write_file(path, text, length);
+  return unit_test_write_file(TEST_PATH, text, length);
 }
 
 /** {@inheritdoc} */
 int test_files_hold(const char *path, const char *expected) {
-  static char text[FILE_TEXT_SIZE];
-  FILE *stream = fopen(path, "rb");
-  if (stream == NULL) {
-    return 0;
-  }
-  size_t length = fread(text, 1, sizeof(text), stream);
-  (void)fclose(stream); // It was only read.
-  size_t expected_length = strlen(expected);
-  return length == expected_length && memcmp(text, expected, length) == 0;
+  size_t length = strlen(expected);
+  return unit_test_file_holds(path, expected, length);
 }
 
 /**
@@ -138,10 +90,36 @@ void test_files_empty_disk(const struct full_disk *disk) {
   (void)close(disk->kept_descriptor);                  // The first one is still open.
 }
 
-/** {@inheritdoc} */
-int test_files_write(const char *text) {
-  size_t length = strlen(text);
-  return test_files_write_bytes(text, length);
+/**
+ * Tell whether anything stands at a path, also a link that leads to no file.
+ *
+ * @param const char *path
+ *   The path.
+ *
+ * @return int
+ *   1 when something does; otherwise 0.
+ */
+static int is_there(const char *path) {
+  struct stat information;
+  return lstat(path, &information) == 0;
+}
+
+/**
+ * Print what the run's file holds, without what stands behind a zero byte in a line.
+ */
+static void print_file(void) {
+  char line[256];
+  FILE *stream = fopen(TEST_PATH, "rb");
+  if (stream == NULL) {
+    printf("There is no '%s'.\n", TEST_PATH);
+    return;
+  }
+  printf("The file holds:\n");
+  while (fgets(line, sizeof(line), stream) != NULL) {
+    printf("%s", line);
+  }
+  printf("\n");
+  (void)fclose(stream); // It was only read.
 }
 
 /** {@inheritdoc} */
@@ -152,28 +130,15 @@ int test_files_are(const char *expected) {
 
 /** {@inheritdoc} */
 int test_files_are_bytes(const char *expected, size_t expected_length) {
-  static char text[FILE_TEXT_SIZE];
-  FILE *new_stream = fopen(TEST_NEW_PATH, "rb");
-  if (new_stream != NULL) {
-    (void)fclose(new_stream);
+  if (is_there(TEST_NEW_PATH)) {
     printf("There is still '%s'.\n", TEST_NEW_PATH);
     return 0;
   }
-  FILE *stream = fopen(TEST_PATH, "rb");
-  if (stream == NULL || expected == NULL) {
-    if (stream != NULL) {
-      (void)fclose(stream);
-    }
-    return stream == NULL && expected == NULL;
+  int is_right = (expected == NULL) ? !is_there(TEST_PATH) : unit_test_file_holds(TEST_PATH, expected, expected_length);
+  if (is_right == 0) {
+    print_file();
   }
-  size_t length = fread(text, 1, sizeof(text) - 1, stream);
-  (void)fclose(stream);
-  int is_same = length == expected_length && memcmp(text, expected, length) == 0;
-  if (is_same == 0) {
-    text[length] = '\0';
-    printf("The file holds %zu bytes, up to the first zero:\n%s\n", length, text);
-  }
-  return is_same;
+  return is_right;
 }
 
 /** {@inheritdoc} */
