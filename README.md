@@ -81,12 +81,12 @@ The tests also need libtest and libprng.
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libcheckpoint/releases).
-Install the libraries above first. These commands then install version 1.1.1:
+Install the libraries above first. These commands then install version 2.0.0:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v1.1.1
+   VERSION=v2.0.0
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libcheckpoint/$VERSION/include/checkpoint.h -o /usr/local/include/checkpoint.h
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libcheckpoint/releases/download/$VERSION/libcheckpoint.so -o /usr/local/lib/libcheckpoint.so
    ```
