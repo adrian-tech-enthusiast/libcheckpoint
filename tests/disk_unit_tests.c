@@ -38,7 +38,7 @@ static const char *const test_cells[] = {"a", "1"};
 
 /**
  * Let the disk be full for the unfinished file, while a run looks at the earlier one: an
- * other_program.
+ * other_program_function.
  *
  * @return int
  *   0 on success; otherwise 1.
@@ -94,11 +94,13 @@ static int check_full_disks_at_the_start(void) {
  *
  * @param const char *second_cell
  *   A cell of the part that the disk has no room for.
+ * @param const char *name
+ *   Which part it is.
  *
  * @return int
  *   The number of failed checks.
  */
-static int check_disk_that_fills(const char *second_cell) {
+static int check_disk_that_fills(const char *second_cell, const char *name) {
   const char *const full_cells[] = {"a", second_cell};
   struct full_disk disk;
   struct checkpoint *checkpoint = test_run_start_wide();
@@ -112,7 +114,7 @@ static int check_disk_that_fills(const char *second_cell) {
   // Whoever asks only at the end has to learn it too.
   wrong_count += checkpoint_close(checkpoint) != 1;
   wrong_count += !kept_messages_are(FULL_DISK_MESSAGE);
-  return test_files_report("checkpoint_add()", wrong_count, WIDE_LINES "1,a,1\n", "a disk that fills: one message, no part after it, and the ones from before stay");
+  return test_files_report("checkpoint_add()", wrong_count, WIDE_LINES "1,a,1\n", name);
 }
 
 /**
@@ -120,7 +122,7 @@ static int check_disk_that_fills(const char *second_cell) {
  *
  * @param const char *subject
  *   The function that ends the run.
- * @param int (*end_run)(struct checkpoint *checkpoint)
+ * @param end_run_function end_run
  *   The same.
  * @param int expected_status
  *   What it has to give.
@@ -128,7 +130,7 @@ static int check_disk_that_fills(const char *second_cell) {
  * @return int
  *   The number of failed checks.
  */
-static int check_disk_without_room(const char *subject, int (*end_run)(struct checkpoint *checkpoint), int expected_status) {
+static int check_disk_without_room(const char *subject, end_run_function end_run, int expected_status) {
   struct full_disk disk;
   struct checkpoint *checkpoint = test_run_start_short();
   int wrong_count = test_files_fill_disk(&disk, TEST_PATH);
@@ -222,9 +224,9 @@ static int check_closed_descriptor(void) {
 /** {@inheritdoc} */
 int run_disk_unit_tests(void) {
   int failure_count = check_full_disks_at_the_start();
-  failure_count += check_disk_that_fills("1");
+  failure_count += check_disk_that_fills("1", "a disk that fills with a short part: one message, no part after it, and the ones from before stay");
   const char *long_cell = test_run_long_cell();
-  failure_count += check_disk_that_fills(long_cell);
+  failure_count += check_disk_that_fills(long_cell, "a disk that fills in the middle of a long part: the same");
   // The caller has all results. Only for a run that goes on, the file misses something.
   failure_count += check_disk_without_room("checkpoint_finish()", checkpoint_finish, 0);
   failure_count += check_disk_without_room("checkpoint_close()", checkpoint_close, 1);

@@ -181,9 +181,9 @@ struct run_end {
   /**
    * The function that ends it.
    *
-   * @var int (*end_run)(struct checkpoint *checkpoint).
+   * @var end_run_function end_run.
    */
-  int (*end_run)(struct checkpoint *checkpoint);
+  end_run_function end_run;
 
   /**
    * How many parts the run has by then.
@@ -328,7 +328,7 @@ static int check_changed_folder(const struct run_end *end) {
  * @return struct checkpoint*
  *   The open file, which the caller closes; NULL on failure.
  */
-static struct checkpoint *resume_through_link(size_t part_count) {
+static struct checkpoint* resume_through_link(size_t part_count) {
   int wrong_count = test_files_write(SHORT_LINE);
   wrong_count += rename(TEST_PATH, MOVED_PATH) != 0;
   wrong_count += symlink(MOVED_PATH, TEST_PATH) != 0;

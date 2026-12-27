@@ -24,9 +24,9 @@ struct checkpoint_reading {
   /**
    * The caller's function, which gets the cells.
    *
-   * @var checkpoint_taker taker.
+   * @var checkpoint_take_function taker.
    */
-  checkpoint_taker taker;
+  checkpoint_take_function taker;
 
   /**
    * What it gets with them.
@@ -45,7 +45,7 @@ struct checkpoint_reading {
  * @return size_t
  *   Their number.
  */
-size_t checkpoint_count_parts(const char *text);
+size_t checkpoint_internal_count_parts(const char *text);
 
 /**
  * Take the parts of a run that was stopped.
@@ -60,7 +60,7 @@ size_t checkpoint_count_parts(const char *text);
  * @return int
  *   0 on success; otherwise 1, with the reason logged.
  */
-int checkpoint_take_parts(const struct checkpoint_reading *reading, const struct checkpoint_run *run, const char *lines);
+int checkpoint_internal_take_parts(const struct checkpoint_reading *reading, const struct checkpoint_run *run, const char *lines);
 
 /**
  * Tell why a part can't be added.
@@ -77,7 +77,7 @@ int checkpoint_take_parts(const struct checkpoint_reading *reading, const struct
  * @return const char*
  *   The reason; NULL when the part is right.
  */
-const char *checkpoint_check_part(const struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count);
+const char* checkpoint_internal_check_part(const struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count);
 
 /**
  * Write a part on a line of its own, and hand it to the system.
@@ -95,6 +95,6 @@ const char *checkpoint_check_part(const struct checkpoint *checkpoint, size_t pa
  *   0 on success; otherwise 1, with the reason in errno. A piece of the line can be in the
  *   file then.
  */
-int checkpoint_write_part(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count);
+int checkpoint_internal_write_part(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count);
 
 #endif // PARTS_H

@@ -22,7 +22,7 @@
  * @param const char *reason
  *   The reason.
  */
-void checkpoint_log_reason(const char *reason);
+void checkpoint_internal_log_reason(const char *reason);
 
 /**
  * Log what is wrong with a file.
@@ -32,7 +32,7 @@ void checkpoint_log_reason(const char *reason);
  * @param const char *text
  *   What stands behind the path in the message, such as "is in use by another program."
  */
-void checkpoint_log_about_file(const char *path, const char *text);
+void checkpoint_internal_log_about_file(const char *path, const char *text);
 
 /**
  * Warn about a file. The run goes on.
@@ -42,7 +42,7 @@ void checkpoint_log_about_file(const char *path, const char *text);
  * @param const char *text
  *   What stands behind the path in the message.
  */
-void checkpoint_warn_about_file(const char *path, const char *text);
+void checkpoint_internal_warn_about_file(const char *path, const char *text);
 
 /**
  * Log what failed with a file, and why.
@@ -54,6 +54,6 @@ void checkpoint_warn_about_file(const char *path, const char *text);
  * @param int error_number
  *   The value of errno after the failure.
  */
-void checkpoint_log_system_error(const char *action, const char *path, int error_number);
+void checkpoint_internal_log_system_error(const char *action, const char *path, int error_number);
 
 #endif // MESSAGES_H

@@ -11,7 +11,7 @@
 #include "messages.h"
 
 /** {@inheritdoc} */
-void checkpoint_log_reason(const char *reason) {
+void checkpoint_internal_log_reason(const char *reason) {
   logger_log(LOGGER_ERROR, "checkpoint", reason);
 }
 
@@ -33,17 +33,17 @@ static void send_about_file(enum logger_level level, const char *path, const cha
 }
 
 /** {@inheritdoc} */
-void checkpoint_log_about_file(const char *path, const char *text) {
+void checkpoint_internal_log_about_file(const char *path, const char *text) {
   send_about_file(LOGGER_ERROR, path, text);
 }
 
 /** {@inheritdoc} */
-void checkpoint_warn_about_file(const char *path, const char *text) {
+void checkpoint_internal_warn_about_file(const char *path, const char *text) {
   send_about_file(LOGGER_WARNING, path, text);
 }
 
 /** {@inheritdoc} */
-void checkpoint_log_system_error(const char *action, const char *path, int error_number) {
+void checkpoint_internal_log_system_error(const char *action, const char *path, int error_number) {
   char reason[CHECKPOINT_REASON_SIZE] = "";
   errno = error_number;
   (void)file_error_text(NULL, reason, sizeof(reason)); // A reason that is cut off still helps.

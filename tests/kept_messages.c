@@ -31,7 +31,7 @@ int kept_messages_are(const char *expected) {
     printf("These messages came:\n%sThese were expected:\n%s", kept_text, expected);
   }
   int stop_status = logger_recorder_stop(&recorder);
-  return is_same && stop_status == 0;
+  return is_same != 0 && stop_status == 0;
 }
 
 /** {@inheritdoc} */

@@ -25,9 +25,8 @@ int kept_messages_start(void);
  * Stop, and compare what was kept.
  *
  * @param const char *expected
- *   Every message with a line end behind it, such as "ERROR checkpoint: the text.
-". "" for
- *   none.
+ *   Every message with a line end behind it, such as "ERROR checkpoint: the text.\n".
+ *   "" for none.
  *
  * @return int
  *   1 when it is the same; otherwise 0, and what was kept is printed.

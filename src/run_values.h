@@ -17,7 +17,7 @@
  * @return const char*
  *   The reason; NULL when the run is right.
  */
-const char *checkpoint_check_run(const struct checkpoint_run *run);
+const char* checkpoint_internal_check_run(const struct checkpoint_run *run);
 
 /**
  * Make the lines at the top of a file.
@@ -28,7 +28,7 @@ const char *checkpoint_check_run(const struct checkpoint_run *run);
  * @return char*
  *   The lines, which the caller frees; NULL when the memory is missing.
  */
-char *checkpoint_make_first_lines(const struct checkpoint_run *run);
+char* checkpoint_internal_make_first_lines(const struct checkpoint_run *run);
 
 /**
  * Compare the values at the top of a file with those of the run.
@@ -41,6 +41,6 @@ char *checkpoint_make_first_lines(const struct checkpoint_run *run);
  * @return const char*
  *   The lines behind the values; NULL when a value is another one, with the difference logged.
  */
-const char *checkpoint_compare_values(const struct checkpoint_run *run, const char *text);
+const char* checkpoint_internal_compare_values(const struct checkpoint_run *run, const char *text);
 
 #endif // RUN_VALUES_H

@@ -97,7 +97,7 @@ int __wrap_file_cut(FILE *stream, size_t length);
  * @return FILE*
  *   The open file; NULL on failure, with the reason in errno.
  */
-FILE *__real_file_draft_finish_open(struct file_draft *draft, enum file_sync sync);
+FILE* __real_file_draft_finish_open(struct file_draft *draft, enum file_sync sync);
 
 /**
  * Give the run's file its name, unless the plan has an error for it. Both files have to be
@@ -111,7 +111,7 @@ FILE *__real_file_draft_finish_open(struct file_draft *draft, enum file_sync syn
  * @return FILE*
  *   The open file; NULL on failure, with the reason in errno.
  */
-FILE *__wrap_file_draft_finish_open(struct file_draft *draft, enum file_sync sync);
+FILE* __wrap_file_draft_finish_open(struct file_draft *draft, enum file_sync sync);
 
 /**
  * Call libfile's own file_close().
@@ -212,7 +212,7 @@ int __wrap_file_close(FILE *stream) {
 }
 
 /** {@inheritdoc} */
-FILE *__wrap_file_draft_finish_open(struct file_draft *draft, enum file_sync sync) {
+FILE* __wrap_file_draft_finish_open(struct file_draft *draft, enum file_sync sync) {
   count_unlocked_file(TEST_NEW_PATH);
   count_unlocked_file(TEST_PATH);
   if (sync != FILE_SYNCED) {

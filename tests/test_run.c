@@ -34,7 +34,8 @@ int test_run_take_any(size_t part, const char *const *cells, size_t cell_count, 
 }
 
 /**
- * Keep the cells of a part: a checkpoint_taker. It refuses a first cell "refused".
+ * Keep the cells of a part: a checkpoint_take_function. It refuses a first cell "refused", and cells that
+ * are longer than its room.
  *
  * @param size_t part
  *   The part.
@@ -57,36 +58,41 @@ static int keep_part(size_t part, const char *const *cells, size_t cell_count, v
   size_t length = 0;
   text[0] = '\0';
   for (size_t i = 0; i < cell_count; i++) {
-    length += (size_t)snprintf(&text[length], CELLS_SIZE - length, "%s|", cells[i]);
+    size_t room = CELLS_SIZE - length;
+    size_t cell_length = (size_t)snprintf(&text[length], room, "%s|", cells[i]);
+    if (cell_length >= room) {
+      return 1;
+    }
+    length += cell_length;
   }
   parts->count++;
   return 0;
 }
 
 /** {@inheritdoc} */
-struct checkpoint *test_run_start_short(void) {
+struct checkpoint* test_run_start_short(void) {
   test_files_clear();
   return checkpoint_create(&short_run);
 }
 
 /** {@inheritdoc} */
-struct checkpoint *test_run_resume_short(void) {
+struct checkpoint* test_run_resume_short(void) {
   return checkpoint_resume(&short_run, test_run_take_any, NULL);
 }
 
 /** {@inheritdoc} */
-struct checkpoint *test_run_start_wide(void) {
+struct checkpoint* test_run_start_wide(void) {
   test_files_clear();
   return checkpoint_create(&wide_run);
 }
 
 /** {@inheritdoc} */
-struct checkpoint *test_run_resume_wide(struct taken_parts *parts) {
+struct checkpoint* test_run_resume_wide(struct taken_parts *parts) {
   return checkpoint_resume(&wide_run, keep_part, parts);
 }
 
 /** {@inheritdoc} */
-const char *test_run_long_cell(void) {
+const char* test_run_long_cell(void) {
   static char cell[LONG_CELL_LENGTH + 1];
   memset(cell, 'x', LONG_CELL_LENGTH);
   return cell;

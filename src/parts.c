@@ -84,7 +84,7 @@ static int read_part_number(const char *line, size_t *part_out) {
 }
 
 /** {@inheritdoc} */
-size_t checkpoint_count_parts(const char *text) {
+size_t checkpoint_internal_count_parts(const char *text) {
   size_t count = 0;
   const char *line = text;
   while (line[0] != '\0') {
@@ -126,7 +126,7 @@ static void log_wrong_line(const struct part_line *line, const char *wrong_thing
  * @return const char*
  *   NULL on success; otherwise what is wrong with the line, for a message.
  */
-static const char *find_part(const struct checkpoint *checkpoint, const char *line, size_t *part_out) {
+static const char* find_part(const struct checkpoint *checkpoint, const char *line, size_t *part_out) {
   size_t part = 0;
   if (read_part_number(line, &part) != 0) {
     return "doesn't begin with the number of a part";
@@ -150,7 +150,7 @@ static const char *find_part(const struct checkpoint *checkpoint, const char *li
  * @return struct csv_record*
  *   The cells, which csv_record_destroy() frees; NULL on failure, with the reason logged.
  */
-static struct csv_record *read_cells(const struct part_line *line) {
+static struct csv_record* read_cells(const struct part_line *line) {
   char reason[CSV_REASON_SIZE];
   struct csv_record *record = csv_parse_record(line->text, line->length, NULL, reason);
   if (record != NULL) {
@@ -179,7 +179,7 @@ static struct csv_record *read_cells(const struct part_line *line) {
  * @return const char*
  *   NULL on success; otherwise what is wrong with the line, for a message.
  */
-static const char *take_cells(const struct checkpoint_reading *reading, size_t part, const struct csv_record *record) {
+static const char* take_cells(const struct checkpoint_reading *reading, size_t part, const struct csv_record *record) {
   struct checkpoint *checkpoint = reading->checkpoint;
   size_t cell_count = record->field_count - 1;
   if (cell_count > checkpoint->max_cell_count) {
@@ -225,7 +225,7 @@ static int take_part(const struct checkpoint_reading *reading, const struct part
 }
 
 /** {@inheritdoc} */
-int checkpoint_take_parts(const struct checkpoint_reading *reading, const struct checkpoint_run *run, const char *lines) {
+int checkpoint_internal_take_parts(const struct checkpoint_reading *reading, const struct checkpoint_run *run, const char *lines) {
   // Each value has a line above them.
   struct part_line line = {.path = run->path, .number = run->value_count, .text = lines};
   while (line.text[0] != '\0') {
@@ -250,7 +250,7 @@ int checkpoint_take_parts(const struct checkpoint_reading *reading, const struct
  * @return const char*
  *   The first reason; NULL when each cell is right.
  */
-static const char *check_cells(const char *const *cells, size_t cell_count) {
+static const char* check_cells(const char *const *cells, size_t cell_count) {
   if (cells == NULL && cell_count > 0) {
     return "a part has no cells, but a number of them.";
   }
@@ -267,7 +267,7 @@ static const char *check_cells(const char *const *cells, size_t cell_count) {
 }
 
 /** {@inheritdoc} */
-const char *checkpoint_check_part(const struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count) {
+const char* checkpoint_internal_check_part(const struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count) {
   if (part >= checkpoint->part_count) {
     return "the run doesn't have the part that was added.";
   }
@@ -281,7 +281,7 @@ const char *checkpoint_check_part(const struct checkpoint *checkpoint, size_t pa
 }
 
 /** {@inheritdoc} */
-int checkpoint_write_part(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count) {
+int checkpoint_internal_write_part(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count) {
   char number[CHECKPOINT_NUMBER_SIZE];
   (void)snprintf(number, sizeof(number), "%zu", part); // The room fits every number.
   checkpoint->line[0] = number;

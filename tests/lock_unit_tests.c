@@ -47,7 +47,7 @@
  * @return struct checkpoint*
  *   The open file, which the caller closes; NULL when it was refused.
  */
-typedef struct checkpoint *(*run_opener)(void);
+typedef struct checkpoint* (*open_run_function)(void);
 
 /**
  * Start the tests' run as a new one.
@@ -55,7 +55,7 @@ typedef struct checkpoint *(*run_opener)(void);
  * @return struct checkpoint*
  *   The open file; NULL when it was refused.
  */
-static struct checkpoint *create_run(void) {
+static struct checkpoint* create_run(void) {
   return checkpoint_create(&short_run);
 }
 
@@ -65,7 +65,7 @@ static struct checkpoint *create_run(void) {
  * @return struct checkpoint*
  *   The open file; NULL when it was refused.
  */
-static struct checkpoint *overwrite_run(void) {
+static struct checkpoint* overwrite_run(void) {
   return checkpoint_overwrite(&short_run);
 }
 
@@ -123,9 +123,9 @@ struct first_start {
   /**
    * How the run is opened.
    *
-   * @var run_opener open_run.
+   * @var open_run_function open_run.
    */
-  run_opener open_run;
+  open_run_function open_run;
 
   /**
    * What the file has before; NULL when there is none.
@@ -249,8 +249,10 @@ static void hold_file(int descriptor) {
   if (written_length != 1) {
     (void)kill(itself, SIGKILL);
   }
-  for (;;) {
-    (void)pause();
+  // pause() comes back after a signal that is handled, and always with -1.
+  int pause_status = -1;
+  while (pause_status == -1) {
+    pause_status = pause();
   }
 }
 
@@ -355,7 +357,7 @@ static int check_unfinished_file_of_a_stop(void) {
   wrong_count += checkpoint == NULL;
   int failure_count = test_files_report("checkpoint_create()", wrong_count, SHORT_LINE, "a stop has left longer first lines");
   int close_status = checkpoint_close(checkpoint);
-  return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file of the last check");
+  return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file that took the place of longer first lines");
 }
 
 /**
@@ -442,9 +444,9 @@ struct lock_case {
   /**
    * How the run is opened. There is a file of an earlier one.
    *
-   * @var run_opener open_run.
+   * @var open_run_function open_run.
    */
-  run_opener open_run;
+  open_run_function open_run;
 
   /**
    * What happens meanwhile.

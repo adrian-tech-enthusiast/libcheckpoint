@@ -173,7 +173,7 @@ struct checkpoint;
  *   0 when it took the part; any other number when the cells are none that this run can
  *   have written.
  */
-typedef int (*checkpoint_taker)(size_t part, const char *const *cells, size_t cell_count, void *context);
+typedef int (*checkpoint_take_function)(size_t part, const char *const *cells, size_t cell_count, void *context);
 
 /**
  * Tell whether a run was stopped, and how many parts its file has. So a program knows
@@ -212,7 +212,7 @@ enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out
  *   is refused, there is a file already, another program has it, it can't be written, or the
  *   memory is missing.
  */
-struct checkpoint *checkpoint_create(const struct checkpoint_run *run);
+struct checkpoint* checkpoint_create(const struct checkpoint_run *run);
 
 /**
  * Start the file of a new run, and replace the one that is there. Its parts are lost then.
@@ -232,7 +232,7 @@ struct checkpoint *checkpoint_create(const struct checkpoint_run *run);
  *   is refused, another program has the file, the file or an earlier one can't be written, or
  *   the memory is missing. An earlier file is then as it was.
  */
-struct checkpoint *checkpoint_overwrite(const struct checkpoint_run *run);
+struct checkpoint* checkpoint_overwrite(const struct checkpoint_run *run);
 
 /**
  * Go on with the file of a run that was stopped.
@@ -244,7 +244,7 @@ struct checkpoint *checkpoint_overwrite(const struct checkpoint_run *run);
  *
  * @param const struct checkpoint_run *run
  *   The run. It isn't needed any more after the call.
- * @param checkpoint_taker taker
+ * @param checkpoint_take_function taker
  *   Gets the cells of each part, in the order of the file. When the file is refused
  *   later, it has had some of them.
  * @param void *context
@@ -256,7 +256,7 @@ struct checkpoint *checkpoint_overwrite(const struct checkpoint_run *run);
  *   is refused, another program has the file, it can't be read or written, or the memory is
  *   missing. The file then still has every complete line.
  */
-struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context);
+struct checkpoint* checkpoint_resume(const struct checkpoint_run *run, checkpoint_take_function taker, void *context);
 
 /**
  * Tell whether a part is given: it was in the file, or was given to checkpoint_add(). The

@@ -29,11 +29,13 @@
  *   The run.
  * @param const char *reason
  *   The reason.
+ * @param const char *name
+ *   What is wrong with the run, for the line that is printed.
  *
  * @return int
  *   The number of failed checks.
  */
-static int check_refused_run(const struct checkpoint_run *run, const char *reason) {
+static int check_refused_run(const struct checkpoint_run *run, const char *reason, const char *name) {
   const char *const reasons[] = {reason, reason, reason};
   int wrong_count = test_files_write(WIDE_LINES THREE_PARTS);
   wrong_count += kept_messages_start();
@@ -41,13 +43,20 @@ static int check_refused_run(const struct checkpoint_run *run, const char *reaso
   wrong_count += checkpoint_overwrite(run) != NULL;
   wrong_count += checkpoint_resume(run, test_run_take_any, NULL) != NULL;
   wrong_count += !kept_messages_are_reasons(reasons, 3);
-  return test_files_report("three functions", wrong_count, WIDE_LINES THREE_PARTS, reason);
+  return test_files_report("three functions", wrong_count, WIDE_LINES THREE_PARTS, name);
 }
 
 /**
  * A run that is refused.
  */
 struct refused_run {
+
+  /**
+   * What is wrong with it, for the line that is printed.
+   *
+   * @var const char *name.
+   */
+  const char *name;
 
   /**
    * The run.
@@ -72,18 +81,18 @@ struct refused_run {
  */
 static int check_refused_runs(void) {
   const struct checkpoint_value *values = wide_run.values;
-  // The path, the values, their number, the parts, and the most cells of one.
+  // The name of the check. The path, the values, their number, the parts, and the most cells of one.
   const struct refused_run cases[] = {
-    {{NULL, values, 2, 5, 2}, NO_RUN},
-    {{TEST_PATH, NULL, 2, 5, 2}, NO_VALUE},
-    {{TEST_PATH, values, 0, 5, 2}, NO_VALUE},
-    {{TEST_PATH, values, 2, 0, 2}, "the run has no parts."},
-    {{TEST_PATH, values, 2, 5, SIZE_MAX}, "a part has more cells than fit into the memory."},
-    {{TEST_PATH, values, 2, 5, SIZE_MAX - 1}, "the memory is missing."},
+    {"no path", {NULL, values, 2, 5, 2}, NO_RUN},
+    {"no values", {TEST_PATH, NULL, 2, 5, 2}, NO_VALUE},
+    {"a number of 0 values", {TEST_PATH, values, 0, 5, 2}, NO_VALUE},
+    {"a number of 0 parts", {TEST_PATH, values, 2, 0, 2}, "the run has no parts."},
+    {"more cells than a size_t counts", {TEST_PATH, values, 2, 5, SIZE_MAX}, "a part has more cells than fit into the memory."},
+    {"cells that need all the memory", {TEST_PATH, values, 2, 5, SIZE_MAX - 1}, "the memory is missing."},
   };
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-    failure_count += check_refused_run(&cases[i].run, cases[i].reason);
+    failure_count += check_refused_run(&cases[i].run, cases[i].reason, cases[i].name);
   }
   return failure_count;
 }
@@ -92,6 +101,13 @@ static int check_refused_runs(void) {
  * The values of a run that is refused.
  */
 struct refused_values {
+
+  /**
+   * What is wrong with it, for the line that is printed.
+   *
+   * @var const char *name.
+   */
+  const char *name;
 
   /**
    * One or two values.
@@ -123,22 +139,22 @@ struct refused_values {
  */
 static int check_refused_values(void) {
   static const struct refused_values cases[] = {
-    {{{NULL, "7"}}, 1, NO_TEXT},
-    {{{"seed", NULL}}, 1, NO_TEXT},
-    {{{"seed", "7"}, {"input", NULL}}, 2, NO_TEXT},
-    {{{"", "7"}}, 1, WRONG_NAME},
-    {{{"0a", "7"}}, 1, WRONG_NAME},
-    {{{"9a", "7"}}, 1, WRONG_NAME},
-    {{{"a:b", "7"}}, 1, LINE_BREAK},
-    {{{"a\nb", "7"}}, 1, LINE_BREAK},
-    {{{"seed", "7\n8"}}, 1, LINE_BREAK},
+    {"a value without a name", {{NULL, "7"}}, 1, NO_TEXT},
+    {"a value without a text", {{"seed", NULL}}, 1, NO_TEXT},
+    {"a second value without a text", {{"seed", "7"}, {"input", NULL}}, 2, NO_TEXT},
+    {"an empty name", {{"", "7"}}, 1, WRONG_NAME},
+    {"a name that begins with 0", {{"0a", "7"}}, 1, WRONG_NAME},
+    {"a name that begins with 9", {{"9a", "7"}}, 1, WRONG_NAME},
+    {"a colon in a name", {{"a:b", "7"}}, 1, LINE_BREAK},
+    {"a line break in a name", {{"a\nb", "7"}}, 1, LINE_BREAK},
+    {"a line break in a text", {{"seed", "7\n8"}}, 1, LINE_BREAK},
   };
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     struct checkpoint_run run = wide_run;
     run.values = cases[i].values;
     run.value_count = cases[i].count;
-    failure_count += check_refused_run(&run, cases[i].reason);
+    failure_count += check_refused_run(&run, cases[i].reason, cases[i].name);
   }
   return failure_count;
 }

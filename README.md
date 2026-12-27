@@ -136,7 +136,7 @@ static int take_sum(size_t part, const char *const *cells, size_t cell_count, vo
 }
 
 // Go on with the file of a run that was stopped, or start a new one.
-static struct checkpoint *open_run(const struct checkpoint_run *run, double *sums) {
+static struct checkpoint* open_run(const struct checkpoint_run *run, double *sums) {
   size_t finished_count = 0;
   enum checkpoint_status status = checkpoint_count(run->path, &finished_count);
   if (status == CHECKPOINT_NONE) {
@@ -259,8 +259,8 @@ The sum is 1.644933942.
   `checkpoint_finish()` return 1 when somebody has deleted, moved or replaced the file, and leave
   alone what stands there, such as the file of another run. So a program with a relative path
   doesn't change its folder meanwhile.
-- **A symbolic link:** when the path is one, `checkpoint_finish()` deletes the link, and the file behind
-  it stays.
+- **A symbolic link:** when the path is one, `checkpoint_finish()` deletes the link, and the file
+  behind it stays.
 - **After `fork()`,** the child has the open file too. Nobody else gets it before
   both have closed it or ended.
 - **A power failure** can lose the parts of the last half minute or so: they are
@@ -283,9 +283,9 @@ Each function is described in [`include/checkpoint.h`](include/checkpoint.h).
 | Function | What it does |
 |---|---|
 | `enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out)` | Tells whether a run was stopped, and how many parts its file has: `CHECKPOINT_NONE`, `CHECKPOINT_STOPPED`, or `CHECKPOINT_FAILURE` when the file can't be read and written. |
-| `struct checkpoint *checkpoint_create(const struct checkpoint_run *run)` | Starts the file of a new run; NULL on failure, also when there is a file already. |
-| `struct checkpoint *checkpoint_overwrite(const struct checkpoint_run *run)` | Starts the file of a new run, in the place of an earlier one; NULL on failure, also when another program has the file. |
-| `struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context)` | Goes on with the file of a run that was stopped, and gives each part to `taker`; NULL when the file is of another run, is in use, or can't be read and written. |
+| `struct checkpoint* checkpoint_create(const struct checkpoint_run *run)` | Starts the file of a new run; NULL on failure, also when there is a file already. |
+| `struct checkpoint* checkpoint_overwrite(const struct checkpoint_run *run)` | Starts the file of a new run, in the place of an earlier one; NULL on failure, also when another program has the file. |
+| `struct checkpoint* checkpoint_resume(const struct checkpoint_run *run, checkpoint_take_function taker, void *context)` | Goes on with the file of a run that was stopped, and gives each part to `taker`; NULL when the file is of another run, is in use, or can't be read and written. |
 | `int checkpoint_has_part(const struct checkpoint *checkpoint, size_t part)` | Tells whether a part was in the file, or was given to `checkpoint_add()`: 1 or 0. |
 | `int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count)` | Adds a finished part; 0 when it is in the file. |
 | `int checkpoint_close(struct checkpoint *checkpoint)` | Closes the file and keeps it, so that the run can go on; 0 when every part is in it. |

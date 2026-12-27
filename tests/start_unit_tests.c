@@ -51,13 +51,14 @@
  */
 static int check_earlier_file(void) {
   static const char *const texts[] = {EARLIER_TEXT, ""};
+  static const char *const names[] = {"a file that is there stays", "an empty file that is there stays"};
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
     int wrong_count = test_files_write(texts[i]);
     wrong_count += kept_messages_start();
     wrong_count += checkpoint_create(&short_run) != NULL;
     wrong_count += !kept_messages_are(THERE_MESSAGE);
-    failure_count += test_files_report("checkpoint_create()", wrong_count, texts[i], "a file that is there stays");
+    failure_count += test_files_report("checkpoint_create()", wrong_count, texts[i], names[i]);
   }
   return failure_count;
 }
@@ -100,7 +101,7 @@ static int check_disk_before_name(void) {
   int wrong_count = checkpoint == NULL || report.unsynced_count != 0;
   int failure_count = test_files_report("checkpoint_create()", wrong_count, SHORT_LINE, "the file is on the disk before it gets its name");
   int close_status = checkpoint_close(checkpoint);
-  return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file of the last check");
+  return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file that was on the disk before its name");
 }
 
 /**
@@ -156,7 +157,7 @@ static int check_link_to_nothing(void) {
   wrong_count += lstat(TEST_PATH, &information) != 0 || S_ISREG(information.st_mode) == 0;
   int failure_count = test_files_report("checkpoint_create()", wrong_count, SHORT_LINE, "a link that leads to no file is replaced");
   int close_status = checkpoint_close(checkpoint);
-  return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file of the last check");
+  return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file in the place of a link to nothing");
 }
 
 /**
@@ -191,7 +192,7 @@ static int check_permissions(void) {
   wrong_count += (information.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO)) != (S_IRUSR | S_IWUSR);
   int failure_count = test_files_report("checkpoint_overwrite()", wrong_count, SHORT_LINE, "the new file has the permissions of the earlier one");
   int close_status = checkpoint_close(checkpoint);
-  return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file of the last check");
+  return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file with the permissions of the earlier one");
 }
 
 /**

@@ -21,7 +21,7 @@
  */
 static void warn_without_lock(FILE *stream, const char *path) {
   if (file_lock(stream) != 0) {
-    checkpoint_warn_about_file(path, "has no lock, because its drive gives none. Another program that uses it isn't noticed.");
+    checkpoint_internal_warn_about_file(path, "has no lock, because its drive gives none. Another program that uses it isn't noticed.");
   }
 }
 
@@ -43,21 +43,21 @@ static int lock_file(FILE *stream, const char *path) {
     return 0;
   }
   if (lock_error != 0 && lock_error != EWOULDBLOCK) {
-    checkpoint_log_system_error("lock", path, lock_error);
+    checkpoint_internal_log_system_error("lock", path, lock_error);
     return 1;
   }
 
   // Between the opening and the lock, another program can have finished with the file and
   // taken it away. Its lock is gone then, but this isn't the run's file any more.
   if (lock_error != 0 || !file_is_at(stream, path)) {
-    checkpoint_log_about_file(path, "is in use by another program.");
+    checkpoint_internal_log_about_file(path, "is in use by another program.");
     return 1;
   }
   return 0;
 }
 
 /** {@inheritdoc} */
-int checkpoint_open_file(const char *path, FILE **stream_out) {
+int checkpoint_internal_open_file(const char *path, FILE **stream_out) {
   *stream_out = NULL;
   // To read and to write: a run can only go on with such a file. A pipe opens at once then,
   // and doesn't wait for a program at its other end.
@@ -66,13 +66,13 @@ int checkpoint_open_file(const char *path, FILE **stream_out) {
     return 0;
   }
   if (stream == NULL) {
-    checkpoint_log_system_error("open", path, errno);
+    checkpoint_internal_log_system_error("open", path, errno);
     return 1;
   }
   // A pipe has no place to go to. Reading it would never end, because this stream could
   // still write into it.
   if (fseek(stream, 0, SEEK_SET) != 0) {
-    checkpoint_log_system_error("open", path, errno);
+    checkpoint_internal_log_system_error("open", path, errno);
     (void)file_close(stream); // Nothing was written.
     return 1;
   }
@@ -93,7 +93,7 @@ int checkpoint_open_file(const char *path, FILE **stream_out) {
  *   0 on success, also without a file; otherwise 1, with the reason logged.
  */
 static int open_and_lock(const char *path, FILE **stream_out) {
-  if (checkpoint_open_file(path, stream_out) != 0) {
+  if (checkpoint_internal_open_file(path, stream_out) != 0) {
     return 1;
   }
   if (*stream_out == NULL || lock_file(*stream_out, path) == 0) {
@@ -105,13 +105,13 @@ static int open_and_lock(const char *path, FILE **stream_out) {
 }
 
 /** {@inheritdoc} */
-FILE *checkpoint_open_stopped_file(const char *path) {
+FILE* checkpoint_internal_open_stopped_file(const char *path) {
   FILE *stream = NULL;
   if (open_and_lock(path, &stream) != 0) {
     return NULL;
   }
   if (stream == NULL) {
-    checkpoint_log_system_error("open", path, ENOENT);
+    checkpoint_internal_log_system_error("open", path, ENOENT);
     return NULL;
   }
   warn_without_lock(stream, path);
@@ -128,16 +128,16 @@ FILE *checkpoint_open_stopped_file(const char *path) {
  * @return struct file_draft*
  *   The draft; NULL on failure, with the reason logged.
  */
-static struct file_draft *start_draft(const char *path) {
+static struct file_draft* start_draft(const char *path) {
   struct file_draft *draft = file_draft_start(path);
   if (draft != NULL) {
     return draft;
   }
   if (errno == EWOULDBLOCK) {
-    checkpoint_log_about_file(path, "is in use by another program.");
+    checkpoint_internal_log_about_file(path, "is in use by another program.");
     return NULL;
   }
-  checkpoint_log_system_error("start the '.unfinished' file of", path, errno);
+  checkpoint_internal_log_system_error("start the '.unfinished' file of", path, errno);
   return NULL;
 }
 
@@ -154,7 +154,7 @@ static struct file_draft *start_draft(const char *path) {
  * @return struct file_draft*
  *   The draft; NULL on failure, with the reason logged.
  */
-static struct file_draft *start_beside_earlier_file(const char *path, FILE **earlier_stream_out) {
+static struct file_draft* start_beside_earlier_file(const char *path, FILE **earlier_stream_out) {
   *earlier_stream_out = NULL;
   struct file_draft *draft = start_draft(path);
   if (draft == NULL) {
@@ -180,13 +180,13 @@ static struct file_draft *start_beside_earlier_file(const char *path, FILE **ear
  * @return FILE*
  *   The open and locked file, which the caller closes; NULL on failure, with the reason logged.
  */
-static FILE *write_and_name(struct file_draft *draft, const char *path, const char *text) {
+static FILE* write_and_name(struct file_draft *draft, const char *path, const char *text) {
   FILE *draft_stream = file_draft_stream(draft);
   (void)fputs(text, draft_stream); // The draft looks at every write before it gives the name.
   // With the name, the lines are on the disk: a power failure leaves no empty file.
   FILE *stream = file_draft_finish_open(draft, FILE_SYNCED);
   if (stream == NULL) {
-    checkpoint_log_system_error("write", path, errno);
+    checkpoint_internal_log_system_error("write", path, errno);
     return NULL;
   }
   warn_without_lock(stream, path);
@@ -194,14 +194,14 @@ static FILE *write_and_name(struct file_draft *draft, const char *path, const ch
 }
 
 /** {@inheritdoc} */
-FILE *checkpoint_create_file(const char *path, const char *text) {
+FILE* checkpoint_internal_create_file(const char *path, const char *text) {
   FILE *earlier_stream = NULL;
   struct file_draft *draft = start_beside_earlier_file(path, &earlier_stream);
   if (draft == NULL) {
     return NULL;
   }
   if (earlier_stream != NULL) {
-    checkpoint_log_about_file(path, "is there already. checkpoint_resume() goes on with it, and checkpoint_overwrite() replaces it.");
+    checkpoint_internal_log_about_file(path, "is there already. checkpoint_resume() goes on with it, and checkpoint_overwrite() replaces it.");
     (void)file_close(earlier_stream); // Nothing was written.
     (void)file_draft_abandon(draft);  // The next start uses what stays.
     return NULL;
@@ -210,7 +210,7 @@ FILE *checkpoint_create_file(const char *path, const char *text) {
 }
 
 /** {@inheritdoc} */
-FILE *checkpoint_overwrite_file(const char *path, const char *text) {
+FILE* checkpoint_internal_overwrite_file(const char *path, const char *text) {
   FILE *earlier_stream = NULL;
   struct file_draft *draft = start_beside_earlier_file(path, &earlier_stream);
   if (draft == NULL) {
@@ -225,7 +225,7 @@ FILE *checkpoint_overwrite_file(const char *path, const char *text) {
 }
 
 /** {@inheritdoc} */
-char *checkpoint_read_lines(const char *path, int *error_number_out) {
+char* checkpoint_internal_read_lines(const char *path, int *error_number_out) {
   size_t length = 0;
   *error_number_out = 0;
   char *text = file_read(path, &length);
@@ -249,19 +249,19 @@ char *checkpoint_read_lines(const char *path, int *error_number_out) {
 }
 
 /** {@inheritdoc} */
-void checkpoint_log_read_error(const char *path, int error_number) {
+void checkpoint_internal_log_read_error(const char *path, int error_number) {
   if (error_number != 0) {
-    checkpoint_log_system_error("read", path, error_number);
+    checkpoint_internal_log_system_error("read", path, error_number);
     return;
   }
-  checkpoint_log_about_file(path, "isn't the file of a run: it has a zero byte.");
+  checkpoint_internal_log_about_file(path, "isn't the file of a run: it has a zero byte.");
 }
 
 /** {@inheritdoc} */
-int checkpoint_cut_last_piece(FILE *stream, const char *path, const char *lines) {
+int checkpoint_internal_cut_last_piece(FILE *stream, const char *path, const char *lines) {
   size_t length = strlen(lines);
   if (file_cut(stream, length) != 0) {
-    checkpoint_log_system_error("write", path, errno);
+    checkpoint_internal_log_system_error("write", path, errno);
     return 1;
   }
   return 0;

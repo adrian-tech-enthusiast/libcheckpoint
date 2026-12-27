@@ -44,6 +44,13 @@
 struct refused_file {
 
   /**
+   * What is wrong with it, for the line that is printed.
+   *
+   * @var const char *name.
+   */
+  const char *name;
+
+  /**
    * The text of the file.
    *
    * @var const char *text.
@@ -81,7 +88,7 @@ static int check_file_table(const char *message_start, const struct refused_file
     wrong_count += kept_messages_start();
     wrong_count += test_run_resume_wide(&parts) != NULL;
     wrong_count += !kept_messages_are(expected);
-    failure_count += test_files_report("checkpoint_resume()", wrong_count, cases[i].text, cases[i].reason);
+    failure_count += test_files_report("checkpoint_resume()", wrong_count, cases[i].text, cases[i].name);
   }
   return failure_count;
 }
@@ -94,14 +101,14 @@ static int check_file_table(const char *message_start, const struct refused_file
  */
 static int check_other_runs(void) {
   static const struct refused_file cases[] = {
-    {"seed: 8\ninput: a.txt: line 3\n", "its 'seed' is '8', and not '7'"},
-    {"seed: 77\ninput: a.txt: line 3\n", "its 'seed' is '77', and not '7'"},
-    {"seed: \ninput: a.txt: line 3\n", "its 'seed' is '', and not '7'"},
-    {"seed: 7\ninput: a.txt: line 4\n", "its 'input' is 'a.txt: line 4', and not 'a.txt: line 3'"},
-    {"seed:7\ninput: a.txt: line 3\n", "it has no value 'seed' at this place"},
-    {"seeds: 7\ninput: a.txt: line 3\n", "it has no value 'seed' at this place"},
-    {"input: a.txt: line 3\nseed: 7\n", "it has no value 'seed' at this place"},
-    {"seed: 7\n0,a,1\n", "it has no value 'input' at this place"},
+    {"another seed", "seed: 8\ninput: a.txt: line 3\n", "its 'seed' is '8', and not '7'"},
+    {"a longer seed", "seed: 77\ninput: a.txt: line 3\n", "its 'seed' is '77', and not '7'"},
+    {"an empty seed", "seed: \ninput: a.txt: line 3\n", "its 'seed' is '', and not '7'"},
+    {"another input", "seed: 7\ninput: a.txt: line 4\n", "its 'input' is 'a.txt: line 4', and not 'a.txt: line 3'"},
+    {"no space behind the colon", "seed:7\ninput: a.txt: line 3\n", "it has no value 'seed' at this place"},
+    {"a longer name", "seeds: 7\ninput: a.txt: line 3\n", "it has no value 'seed' at this place"},
+    {"the values in another order", "input: a.txt: line 3\nseed: 7\n", "it has no value 'seed' at this place"},
+    {"one value less", "seed: 7\n0,a,1\n", "it has no value 'input' at this place"},
   };
   return check_file_table(OTHER_RUN_MESSAGE, cases, sizeof(cases) / sizeof(cases[0]));
 }
@@ -114,19 +121,19 @@ static int check_other_runs(void) {
  */
 static int check_wrong_lines(void) {
   static const struct refused_file cases[] = {
-    {WIDE_LINES "0,a,1\nx,a,1\n", "4 doesn't begin with the number of a part"},
-    {WIDE_LINES "-1,a,1\n", "3 doesn't begin with the number of a part"},
-    {WIDE_LINES "more: 7\n", "3 doesn't begin with the number of a part"},
-    {WIDE_LINES "\n4,a,1\n", "3 doesn't begin with the number of a part"},
-    {WIDE_LINES "4,a,1\n003,a,1\n", "4 doesn't begin with the number of a part"},
-    {WIDE_LINES "\"3\",a,1\n", "3 doesn't begin with the number of a part"},
-    {WIDE_LINES "3 ,a,1\n", "3 doesn't begin with the number of a part"},
-    {WIDE_LINES "99999999999999999999999,a,1\n", "3 doesn't begin with the number of a part"},
-    {WIDE_LINES "4,a,1\n5,a,1\n", "4 has a part that the run doesn't have"},
-    {WIDE_LINES "4,a,1\n0,a,1\n4,a,1\n", "5 has a part for the second time"},
-    {WIDE_LINES "4,a,1,b\n", "3 has more cells than a part of the run"},
-    {WIDE_LINES "0,a\n4,refused,1\n", "4 has cells that the run can't have written"},
-    {WIDE_LINES "4,\"a,1\n", "3 can't be read: the quote that opens here never closes"},
+    {"a letter", WIDE_LINES "0,a,1\nx,a,1\n", "4 doesn't begin with the number of a part"},
+    {"a number below zero", WIDE_LINES "-1,a,1\n", "3 doesn't begin with the number of a part"},
+    {"a third value", WIDE_LINES "more: 7\n", "3 doesn't begin with the number of a part"},
+    {"an empty line", WIDE_LINES "\n4,a,1\n", "3 doesn't begin with the number of a part"},
+    {"zeros in front of the number", WIDE_LINES "4,a,1\n003,a,1\n", "4 doesn't begin with the number of a part"},
+    {"a number in quotes", WIDE_LINES "\"3\",a,1\n", "3 doesn't begin with the number of a part"},
+    {"a space behind the number", WIDE_LINES "3 ,a,1\n", "3 doesn't begin with the number of a part"},
+    {"a number that is too large", WIDE_LINES "99999999999999999999999,a,1\n", "3 doesn't begin with the number of a part"},
+    {"a part too many", WIDE_LINES "4,a,1\n5,a,1\n", "4 has a part that the run doesn't have"},
+    {"the same part again", WIDE_LINES "4,a,1\n0,a,1\n4,a,1\n", "5 has a part for the second time"},
+    {"a cell too many", WIDE_LINES "4,a,1,b\n", "3 has more cells than a part of the run"},
+    {"cells that the run refuses", WIDE_LINES "0,a\n4,refused,1\n", "4 has cells that the run can't have written"},
+    {"a quote that stays open", WIDE_LINES "4,\"a,1\n", "3 can't be read: the quote that opens here never closes"},
   };
   return check_file_table(WRONG_LINE_MESSAGE, cases, sizeof(cases) / sizeof(cases[0]));
 }
