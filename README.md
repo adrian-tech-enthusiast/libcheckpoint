@@ -75,9 +75,6 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 | [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [3.1.2](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v3.1.2) or later | gives a new file its name when it is complete, and reads, opens, locks, closes and deletes it |
 | [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [2.0.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v2.0.0) or later | writes and reads the cells of a part |
 
-libcsv itself needs
-[libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) [2.0.1](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v2.0.1) or later.
-
 The tests also need libtest and libprng.
 
 ## Installation
