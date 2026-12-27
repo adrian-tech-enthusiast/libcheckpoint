@@ -143,8 +143,10 @@ static int lock_earlier_file(const char *path, FILE **stream_out) {
 static int write_first_lines(FILE *stream, const char *path, const char *text) {
   size_t length = strlen(text);
   errno = 0;
+  int is_written = fwrite(text, 1, length, stream) == length && fflush(stream) == 0;
   // A start that was stopped can have left longer lines, so the file is cut behind these.
-  if (fwrite(text, 1, length, stream) != length || fflush(stream) != 0 || file_cut(stream, length) != 0) {
+  int status = (is_written != 0) ? file_cut(stream, length) : 1;
+  if (status != 0) {
     checkpoint_log_system_error("write", path, errno);
     return 1;
   }
