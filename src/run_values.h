@@ -1,0 +1,46 @@
+/**
+ * @file run_values.h
+ * @brief Check a run, and write and compare the values at the top of its file.
+ */
+
+#ifndef RUN_VALUES_H
+#define RUN_VALUES_H
+
+#include "../include/checkpoint.h"
+
+/**
+ * Tell why a run is refused.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ *
+ * @return const char*
+ *   The reason; NULL when the run is right.
+ */
+const char *checkpoint_check_run(const struct checkpoint_run *run);
+
+/**
+ * Make the lines at the top of a file.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ *
+ * @return char*
+ *   The lines, which the caller frees; NULL when the memory is missing.
+ */
+char *checkpoint_make_first_lines(const struct checkpoint_run *run);
+
+/**
+ * Compare the values at the top of a file with those of the run.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ * @param const char *text
+ *   The complete lines of the file.
+ *
+ * @return const char*
+ *   The lines behind the values; NULL when a value is another one, with the difference logged.
+ */
+const char *checkpoint_compare_values(const struct checkpoint_run *run, const char *text);
+
+#endif // RUN_VALUES_H

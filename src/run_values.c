@@ -1,0 +1,200 @@
+/**
+ * @file run_values.c
+ * @brief Check a run, and write and compare the values at the top of its file.
+ */
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <allocator.h>
+#include "messages.h"
+#include "run_values.h"
+
+/**
+ * What stands between the name of a value and its text.
+ */
+#define CHECKPOINT_SEPARATOR ": "
+
+/**
+ * Tell why a value can't stand in the file.
+ *
+ * @param const struct checkpoint_value *value
+ *   The value.
+ *
+ * @return const char*
+ *   The reason; NULL when the value is right.
+ */
+static const char *check_value(const struct checkpoint_value *value) {
+  if (value->name == NULL || value->text == NULL) {
+    return "a value of the run has no name or no text.";
+  }
+  // The line of a part begins with a digit.
+  int begins_with_digit = value->name[0] >= '0' && value->name[0] <= '9';
+  if (value->name[0] == '\0' || begins_with_digit != 0) {
+    return "the name of a value is empty or begins with a digit.";
+  }
+  if (strpbrk(value->name, ":\n") != NULL || strchr(value->text, '\n') != NULL) {
+    return "a value has a line break, or a colon in its name.";
+  }
+  return NULL;
+}
+
+/**
+ * Tell why the values of a run can't stand in the file.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ *
+ * @return const char*
+ *   The first reason; NULL when each value is right.
+ */
+static const char *check_values(const struct checkpoint_run *run) {
+  for (size_t i = 0; i < run->value_count; i++) {
+    const char *reason = check_value(&run->values[i]);
+    if (reason != NULL) {
+      return reason;
+    }
+  }
+  return NULL;
+}
+
+/** {@inheritdoc} */
+const char *checkpoint_check_run(const struct checkpoint_run *run) {
+  if (run == NULL || run->path == NULL) {
+    return "there is no run, or it has no path.";
+  }
+  if (run->values == NULL || run->value_count == 0) {
+    return "the run has no value that tells it from another one.";
+  }
+  if (run->part_count == 0) {
+    return "the run has no parts.";
+  }
+  // The line of a part has its number too.
+  if (run->max_cell_count == SIZE_MAX) {
+    return "a part has more cells than fit into the memory.";
+  }
+  return check_values(run);
+}
+
+/**
+ * Count the bytes of the lines at the top of a file.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ *
+ * @return size_t
+ *   Their number, with the closing NUL.
+ */
+static size_t measure_first_lines(const struct checkpoint_run *run) {
+  size_t size = 1;
+  for (size_t i = 0; i < run->value_count; i++) {
+    size += strlen(run->values[i].name) + strlen(CHECKPOINT_SEPARATOR) + strlen(run->values[i].text) + 1;
+  }
+  return size;
+}
+
+/** {@inheritdoc} */
+char *checkpoint_make_first_lines(const struct checkpoint_run *run) {
+  size_t size = measure_first_lines(run);
+  char *text = allocator_allocate(size, 1);
+  if (text == NULL) {
+    return NULL;
+  }
+  text[0] = '\0';
+  size_t length = 0;
+  for (size_t i = 0; i < run->value_count; i++) {
+    // The room was counted for exactly these lines.
+    int line_length = snprintf(&text[length], size - length, "%s" CHECKPOINT_SEPARATOR "%s\n", run->values[i].name, run->values[i].text);
+    length += (size_t)line_length;
+  }
+  return text;
+}
+
+/**
+ * Find the text of a value in its line.
+ *
+ * @param const struct checkpoint_value *value
+ *   The value, for its name.
+ * @param const char *line
+ *   The line, and everything behind it.
+ *
+ * @return const char*
+ *   What stands behind the name; NULL when the line is of another value.
+ */
+static const char *find_value_text(const struct checkpoint_value *value, const char *line) {
+  size_t name_length = strlen(value->name);
+  if (strncmp(line, value->name, name_length) != 0) {
+    return NULL;
+  }
+  const char *separator = &line[name_length];
+  size_t separator_length = strlen(CHECKPOINT_SEPARATOR);
+  if (strncmp(separator, CHECKPOINT_SEPARATOR, separator_length) != 0) {
+    return NULL;
+  }
+  return &separator[separator_length];
+}
+
+/**
+ * Log that the file has another text for a value.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param const struct checkpoint_value *value
+ *   The value of the run.
+ * @param const char *text
+ *   The text in the file, and everything behind it.
+ * @param size_t length
+ *   The length of the text.
+ */
+static void log_other_text(const char *path, const struct checkpoint_value *value, const char *text, size_t length) {
+  char difference[CHECKPOINT_MESSAGE_SIZE];
+  int shown_length = (length < CHECKPOINT_TEXT_LENGTH) ? (int)length : CHECKPOINT_TEXT_LENGTH;
+  // The room is enough for a name and two texts of the greatest length.
+  (void)snprintf(difference, sizeof(difference), "is from another run: its '%.*s' is '%.*s', and not '%.*s'.", CHECKPOINT_NAME_LENGTH, value->name, shown_length, text, CHECKPOINT_TEXT_LENGTH, value->text);
+  checkpoint_log_about_file(path, difference);
+}
+
+/**
+ * Compare a line at the top of a file with a value of the run.
+ *
+ * @param const struct checkpoint_value *value
+ *   The value.
+ * @param const char *line
+ *   The line, and everything behind it.
+ * @param const char *path
+ *   The path of the file, for the message.
+ *
+ * @return int
+ *   0 when they are the same; otherwise 1, with the difference logged.
+ */
+static int compare_value(const struct checkpoint_value *value, const char *line, const char *path) {
+  const char *text = find_value_text(value, line);
+  if (text == NULL) {
+    char difference[CHECKPOINT_MESSAGE_SIZE];
+    // The room is enough for a name of the greatest length.
+    (void)snprintf(difference, sizeof(difference), "is from another run: it has no value '%.*s' at this place.", CHECKPOINT_NAME_LENGTH, value->name);
+    checkpoint_log_about_file(path, difference);
+    return 1;
+  }
+
+  size_t length = strcspn(text, "\n");
+  if (length != strlen(value->text) || strncmp(text, value->text, length) != 0) {
+    log_other_text(path, value, text, length);
+    return 1;
+  }
+  return 0;
+}
+
+/** {@inheritdoc} */
+const char *checkpoint_compare_values(const struct checkpoint_run *run, const char *text) {
+  const char *line = text;
+  for (size_t i = 0; i < run->value_count; i++) {
+    if (compare_value(&run->values[i], line, run->path) != 0) {
+      return NULL;
+    }
+    // It was the same, so it has its line end.
+    size_t length = strcspn(line, "\n");
+    line = &line[length + 1];
+  }
+  return line;
+}
