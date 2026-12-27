@@ -6,4 +6,4 @@ liblogger v2.0.0 public
 libfile v3.1.1 public
 libcsv v2.0.0 public
 libprng v3.0.0 public tests
-libtest v2.0.0 public tests
+libtest v2.1.0 public tests

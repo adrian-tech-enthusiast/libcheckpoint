@@ -1,0 +1,264 @@
+/**
+ * @file part_unit_tests.c
+ * @brief Tests what becomes of the parts that are added: in the file, and when the run goes on.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <test.h>
+#include "../include/checkpoint.h"
+#include "kept_messages.h"
+#include "part_unit_tests.h"
+#include "test_files.h"
+#include "test_run.h"
+
+/**
+ * Start a run, add three parts, and close it.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_new_file(void) {
+  static const char *const cells[][WIDE_CELL_LIMIT] = {{"d=1", "-0.5"}, {"a, b", "0.25"}, {"c", "1e-300"}};
+  static const size_t parts[] = {3, 0, 4};
+  struct checkpoint *checkpoint = test_run_start_wide();
+  int failure_count = test_files_report("checkpoint_create()", checkpoint == NULL, WIDE_LINES, "the first lines are there at once");
+  int add_status = 0;
+  for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+    add_status += checkpoint_add(checkpoint, parts[i], cells[i], WIDE_CELL_LIMIT);
+  }
+  failure_count += test_files_report("checkpoint_add()", add_status, WIDE_LINES THREE_PARTS, "each part is in the file before it is closed");
+  int close_status = checkpoint_close(checkpoint);
+  return failure_count + test_files_report("checkpoint_close()", close_status, WIDE_LINES THREE_PARTS, "the file of a run that isn't complete stays");
+}
+
+/**
+ * A part whose cells hold something special.
+ */
+struct cell_case {
+
+  /**
+   * The cells.
+   *
+   * @var const char *cells[WIDE_CELL_LIMIT].
+   */
+  const char *cells[WIDE_CELL_LIMIT];
+
+  /**
+   * How many there are.
+   *
+   * @var size_t cell_count.
+   */
+  size_t cell_count;
+
+  /**
+   * The cells with a '|' behind each.
+   *
+   * @var const char *kept_cells.
+   */
+  const char *kept_cells;
+};
+
+/**
+ * One part for each kind of cell.
+ */
+static const struct cell_case cell_cases[WIDE_PART_COUNT] = {
+  {{"a \"b\"", ",;"}, 2, "a \"b\"|,;|"},
+  {{"", " "}, 2, "| |"},
+  {{"\r", "\xC3\xA9"}, 2, "\r|\xC3\xA9|"},
+  {{"0x1.8p+1", NULL}, 1, "0x1.8p+1|"},
+  {{NULL, NULL}, 0, ""},
+};
+
+/**
+ * What the file has for them, as RFC 4180 asks.
+ */
+#define CELL_CASES_TEXT WIDE_LINES "0,\"a \"\"b\"\"\",\",;\"\n1,, \n2,\"\r\",\xC3\xA9\n3,0x1.8p+1\n4\n"
+
+/**
+ * Add a part with each kind of cell.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_added_cells(void) {
+  struct checkpoint *checkpoint = test_run_start_wide();
+  int wrong_count = 0;
+  for (size_t part = 0; part < WIDE_PART_COUNT; part++) {
+    size_t cell_count = cell_cases[part].cell_count;
+    const char *const *cells = (cell_count == 0) ? NULL : cell_cases[part].cells;
+    wrong_count += checkpoint_add(checkpoint, part, cells, cell_count);
+  }
+  wrong_count += checkpoint_close(checkpoint);
+  return test_files_report("checkpoint_add()", wrong_count, CELL_CASES_TEXT, "quotes, commas, empty cells, a CR, another alphabet, and no cells");
+}
+
+/**
+ * Go on with a file that has each kind of cell: they come back as they were.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_taken_cells(void) {
+  struct taken_parts parts = {.count = 0};
+  int wrong_count = test_files_write(CELL_CASES_TEXT);
+  struct checkpoint *checkpoint = test_run_resume_wide(&parts);
+  wrong_count += parts.count != WIDE_PART_COUNT;
+  for (size_t part = 0; part < WIDE_PART_COUNT; part++) {
+    wrong_count += strcmp(parts.cells[part], cell_cases[part].kept_cells) != 0;
+    wrong_count += !checkpoint_has_part(checkpoint, part);
+  }
+  wrong_count += checkpoint_close(checkpoint);
+  return test_files_report("checkpoint_resume()", wrong_count, CELL_CASES_TEXT, "each cell comes back as it was");
+}
+
+/**
+ * Add a cell that is longer than the buffer of a stream.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_long_cell(void) {
+  static char expected[sizeof(WIDE_LINES "2,\n") + LONG_CELL_LENGTH];
+  const char *const cells[] = {test_run_long_cell()};
+  (void)snprintf(expected, sizeof(expected), WIDE_LINES "2,%s\n", cells[0]);
+  struct checkpoint *checkpoint = test_run_start_wide();
+  int wrong_count = checkpoint_add(checkpoint, 2, cells, 1);
+  wrong_count += !test_files_are(expected);
+  wrong_count += checkpoint_close(checkpoint);
+  return test_files_report("checkpoint_add()", wrong_count, expected, "a cell of 40,000 characters");
+}
+
+/**
+ * A part that is refused.
+ */
+struct refused_part {
+
+  /**
+   * Its number.
+   *
+   * @var size_t part.
+   */
+  size_t part;
+
+  /**
+   * Its cells.
+   *
+   * @var const char *const *cells.
+   */
+  const char *const *cells;
+
+  /**
+   * How many there are.
+   *
+   * @var size_t cell_count.
+   */
+  size_t cell_count;
+
+  /**
+   * The reason.
+   *
+   * @var const char *reason.
+   */
+  const char *reason;
+};
+
+/**
+ * The cells of a part that is taken, with one more than a part of the run has.
+ */
+static const char *const good_cells[] = {"1", "2", "3"};
+
+/**
+ * Add parts that are refused, to a run whose file has part 3.
+ *
+ * @param struct checkpoint *checkpoint
+ *   The open file.
+ *
+ * @return int
+ *   How many things were wrong.
+ */
+static int add_refused_parts(struct checkpoint *checkpoint) {
+  static const char *const missing_cell[] = {"1", NULL};
+  static const char *const broken_cell[] = {"1\n2"};
+  static const struct refused_part cases[] = {
+    {WIDE_PART_COUNT, good_cells, 1, "the run doesn't have the part that was added."},
+    {3, good_cells, 1, "a part was added for the second time."},
+    {1, good_cells, WIDE_CELL_LIMIT + 1, "a part has more cells than the run allows."},
+    {1, NULL, 1, "a part has no cells, but a number of them."},
+    {1, missing_cell, 2, "a cell of a part is missing."},
+    {1, broken_cell, 1, "a cell of a part has a line break."},
+  };
+  int wrong_count = 0;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    wrong_count += kept_messages_start();
+    wrong_count += checkpoint_add(checkpoint, cases[i].part, cases[i].cells, cases[i].cell_count) != 1;
+    wrong_count += !kept_messages_are_reasons(&cases[i].reason, 1);
+  }
+  return wrong_count;
+}
+
+/**
+ * Check that the file doesn't change with a refused part, and that the next part is taken.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_refused_parts(void) {
+  struct taken_parts parts = {.count = 0};
+  int wrong_count = test_files_write(WIDE_LINES "3,1\n");
+  struct checkpoint *checkpoint = test_run_resume_wide(&parts);
+  wrong_count += add_refused_parts(checkpoint);
+  int failure_count = test_files_report("checkpoint_add()", wrong_count, WIDE_LINES "3,1\n", "six parts that are refused");
+
+  // A part that was added by this program is given too.
+  wrong_count = checkpoint_add(checkpoint, 1, good_cells, WIDE_CELL_LIMIT);
+  wrong_count += checkpoint_add(checkpoint, 1, good_cells, WIDE_CELL_LIMIT) != 1;
+  wrong_count += checkpoint_close(checkpoint);
+  return failure_count + test_files_report("checkpoint_add()", wrong_count, WIDE_LINES "3,1\n1,1,2\n", "a part after a refused one, but only once");
+}
+
+/**
+ * Count the parts of a file.
+ *
+ * @param const char *text
+ *   What the file holds.
+ * @param size_t expected_count
+ *   How many parts these are.
+ * @param const char *name
+ *   Which check it is.
+ *
+ * @return int
+ *   0 when the number is right, and the file is as it was; otherwise 1.
+ */
+static int check_count(const char *text, size_t expected_count, const char *name) {
+  size_t count = 99;
+  int wrong_count = test_files_write(text);
+  wrong_count += checkpoint_count(TEST_PATH, &count) != CHECKPOINT_STOPPED;
+  wrong_count += count != expected_count;
+  return test_files_report("checkpoint_count()", wrong_count, text, name);
+}
+
+/**
+ * Check what counts as a part: a line that begins with a digit and is complete. Neither the
+ * run nor the rest of the file matters.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_counts(void) {
+  static const char text[] = "a: 1\n-1\n0,x\n9\n:5\n\n003,x\n\"3\",x\n00\n4 ,x\n99999999999999999999999\n4";
+  int failure_count = check_count(text, 2, "two complete lines that begin with the number of a part");
+  return failure_count + check_count("", 0, "an empty file");
+}
+
+/** {@inheritdoc} */
+int run_part_unit_tests(void) {
+  int failure_count = check_new_file();
+  failure_count += check_added_cells();
+  failure_count += check_taken_cells();
+  failure_count += check_long_cell();
+  failure_count += check_refused_parts();
+  failure_count += check_counts();
+  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+}

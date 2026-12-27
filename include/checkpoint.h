@@ -39,6 +39,9 @@
  * What stays with the caller:
  * - What a part is, and what its cells mean. A number comes back with the same bits when
  *   it is written with 17 digits, "%.17g", or with "%a".
+ * - The path. It has to lead to the run's file until checkpoint_close() or checkpoint_finish().
+ *   Both return 1 when somebody has deleted, moved or replaced the file, and leave alone what
+ *   stands there. So a program with a relative path doesn't change its folder meanwhile.
  * - The threads. One at a time may call a function with the same checkpoint.
  * - A file system without locks, such as some network drives. The run goes on there, and a
  *   warning says so to liblogger. Two programs with the same file aren't noticed, and write
@@ -278,6 +281,8 @@ int checkpoint_has_part(const struct checkpoint *checkpoint, size_t part);
  * logged once. The run can still be calculated to its end: each part counts as given, and
  * checkpoint_finish() takes it.
  *
+ * It doesn't notice that somebody has deleted the file. The end of the run does.
+ *
  * @param struct checkpoint *checkpoint
  *   The open file.
  * @param size_t part
@@ -297,15 +302,16 @@ int checkpoint_has_part(const struct checkpoint *checkpoint, size_t part);
 int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count);
 
 /**
- * Close the file and keep it, so that the run can go on. A file without a part is deleted:
- * there is nothing to go on with.
+ * Close the file and keep it, so that the run can go on. A file without a part is deleted, as
+ * checkpoint_finish() does it: there is nothing to go on with.
  *
  * @param struct checkpoint *checkpoint
  *   The open file, which is freed in every case. NULL does nothing.
  *
  * @return int
  *   0 on success, also for NULL. 1 when the file misses a part that was given, or may miss
- *   one, or when a file without a part can't be deleted.
+ *   one, when the path doesn't lead to it any more, or when a file without a part can't be
+ *   deleted.
  */
 int checkpoint_close(struct checkpoint *checkpoint);
 
@@ -317,11 +323,14 @@ int checkpoint_close(struct checkpoint *checkpoint);
  * closed as checkpoint_close() does it, and the reason that is logged says how many parts are
  * missing.
  *
+ * When the path is a symbolic link, the link is deleted, and the file behind it stays.
+ *
  * @param struct checkpoint *checkpoint
  *   The open file, which is freed in every case, also when parts are missing.
  *
  * @return int
- *   0 when the file is gone. 1 when it is NULL, parts are missing, or it can't be deleted.
+ *   0 when the file is deleted. 1 when it is NULL, parts are missing, the path doesn't lead to
+ *   it any more, or it can't be deleted.
  */
 int checkpoint_finish(struct checkpoint *checkpoint);
 

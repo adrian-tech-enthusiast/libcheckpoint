@@ -1,0 +1,243 @@
+/**
+ * @file foreign_unit_tests.c
+ * @brief Tests the files that a run can't go on with: those of another run, and those that no
+ *   run has written.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <test.h>
+#include "../include/checkpoint.h"
+#include "foreign_unit_tests.h"
+#include "kept_messages.h"
+#include "test_files.h"
+#include "test_run.h"
+
+/**
+ * The beginnings of the messages: for a file of another run, and for one with a wrong line.
+ */
+#define OTHER_RUN_MESSAGE MESSAGE_START "'" TEST_PATH "' is from another run: "
+#define WRONG_LINE_MESSAGE MESSAGE_START "cannot go on with '" TEST_PATH "': its line "
+
+/**
+ * The room for the text of a file, and for a message about it.
+ */
+#define TEXT_SIZE 1024
+#define MESSAGE_SIZE 2048
+
+/**
+ * The letters of a name and of a text that a message still shows whole. One byte more and they
+ * are cut.
+ */
+#define NAME_LIMIT 60
+#define TEXT_LIMIT 160
+
+/**
+ * A letter of two bytes.
+ */
+#define LONG_LETTER "\xC3\xA9"
+
+/**
+ * A file that a run can't go on with.
+ */
+struct refused_file {
+
+  /**
+   * The text of the file.
+   *
+   * @var const char *text.
+   */
+  const char *text;
+
+  /**
+   * The end of the message.
+   *
+   * @var const char *reason.
+   */
+  const char *reason;
+};
+
+/**
+ * Check files that are refused: the message says what is wrong, and the file stays.
+ *
+ * @param const char *message_start
+ *   What each message has before the reason.
+ * @param const struct refused_file *cases
+ *   The files.
+ * @param size_t case_count
+ *   How many there are.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_file_table(const char *message_start, const struct refused_file *cases, size_t case_count) {
+  int failure_count = 0;
+  for (size_t i = 0; i < case_count; i++) {
+    struct taken_parts parts = {.count = 0};
+    char expected[MESSAGE_SIZE];
+    (void)snprintf(expected, sizeof(expected), "%s%s.\n", message_start, cases[i].reason);
+    int wrong_count = test_files_write(cases[i].text);
+    wrong_count += kept_messages_start();
+    wrong_count += test_run_resume_wide(&parts) != NULL;
+    wrong_count += !kept_messages_are(expected);
+    failure_count += test_files_report("checkpoint_resume()", wrong_count, cases[i].text, cases[i].reason);
+  }
+  return failure_count;
+}
+
+/**
+ * Check the files of another run.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_other_runs(void) {
+  static const struct refused_file cases[] = {
+    {"seed: 8\ninput: a.txt: line 3\n", "its 'seed' is '8', and not '7'"},
+    {"seed: 77\ninput: a.txt: line 3\n", "its 'seed' is '77', and not '7'"},
+    {"seed: \ninput: a.txt: line 3\n", "its 'seed' is '', and not '7'"},
+    {"seed: 7\ninput: a.txt: line 4\n", "its 'input' is 'a.txt: line 4', and not 'a.txt: line 3'"},
+    {"seed:7\ninput: a.txt: line 3\n", "it has no value 'seed' at this place"},
+    {"seeds: 7\ninput: a.txt: line 3\n", "it has no value 'seed' at this place"},
+    {"input: a.txt: line 3\nseed: 7\n", "it has no value 'seed' at this place"},
+    {"seed: 7\n0,a,1\n", "it has no value 'input' at this place"},
+  };
+  return check_file_table(OTHER_RUN_MESSAGE, cases, sizeof(cases) / sizeof(cases[0]));
+}
+
+/**
+ * Check the files with a line that the run can't have written.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_wrong_lines(void) {
+  static const struct refused_file cases[] = {
+    {WIDE_LINES "0,a,1\nx,a,1\n", "4 doesn't begin with the number of a part"},
+    {WIDE_LINES "-1,a,1\n", "3 doesn't begin with the number of a part"},
+    {WIDE_LINES "more: 7\n", "3 doesn't begin with the number of a part"},
+    {WIDE_LINES "\n4,a,1\n", "3 doesn't begin with the number of a part"},
+    {WIDE_LINES "4,a,1\n003,a,1\n", "4 doesn't begin with the number of a part"},
+    {WIDE_LINES "\"3\",a,1\n", "3 doesn't begin with the number of a part"},
+    {WIDE_LINES "3 ,a,1\n", "3 doesn't begin with the number of a part"},
+    {WIDE_LINES "99999999999999999999999,a,1\n", "3 doesn't begin with the number of a part"},
+    {WIDE_LINES "4,a,1\n5,a,1\n", "4 has a part that the run doesn't have"},
+    {WIDE_LINES "4,a,1\n0,a,1\n4,a,1\n", "5 has a part for the second time"},
+    {WIDE_LINES "4,a,1,b\n", "3 has more cells than a part of the run"},
+    {WIDE_LINES "0,a\n4,refused,1\n", "4 has cells that the run can't have written"},
+    {WIDE_LINES "4,\"a,1\n", "3 can't be read: the quote that opens here never closes"},
+  };
+  return check_file_table(WRONG_LINE_MESSAGE, cases, sizeof(cases) / sizeof(cases[0]));
+}
+
+/**
+ * Fill a text with one letter.
+ *
+ * @param char *text
+ *   Receives the text.
+ * @param size_t size
+ *   Its room, with the zero byte.
+ * @param char letter
+ *   The letter.
+ */
+static void fill_text(char *text, size_t size, char letter) {
+  memset(text, letter, size - 1);
+  text[size - 1] = '\0';
+}
+
+/**
+ * Go on with a run that has one value, and with a file that has another one.
+ *
+ * @param struct checkpoint_value value
+ *   The value of the run.
+ * @param const char *file_text
+ *   What the file holds.
+ * @param const char *expected_message
+ *   What the message has to be.
+ *
+ * @return int
+ *   How many things were wrong.
+ */
+static int refuse_other_value(struct checkpoint_value value, const char *file_text, const char *expected_message) {
+  struct checkpoint_run run = wide_run;
+  run.values = &value;
+  run.value_count = 1;
+  int wrong_count = test_files_write(file_text);
+  wrong_count += kept_messages_start();
+  wrong_count += checkpoint_resume(&run, test_run_take_any, NULL) != NULL;
+  return wrong_count + !kept_messages_are(expected_message);
+}
+
+/**
+ * Check a value and a name that are too long for a message: their beginnings are shown.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_long_values(void) {
+  char name[101];
+  char text[301];
+  fill_text(name, sizeof(name), 'n');
+  fill_text(text, sizeof(text), '1');
+  const struct checkpoint_value value = {name, text};
+  char file_text[TEXT_SIZE];
+  char expected[MESSAGE_SIZE];
+  (void)snprintf(file_text, sizeof(file_text), "%s: %s2\n", name, text);
+  (void)snprintf(expected, sizeof(expected), OTHER_RUN_MESSAGE "its '%.*s' is '%.*s', and not '%.*s'.\n", NAME_LIMIT, name, TEXT_LIMIT, text, TEXT_LIMIT, text);
+  int wrong_count = refuse_other_value(value, file_text, expected);
+  return test_files_report("checkpoint_resume()", wrong_count, file_text, "a value that is too long for a message");
+}
+
+/**
+ * Check a name and texts that have a letter of two bytes just where a message cuts them. The
+ * message ends before it.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_cut_letters_of_a_value(void) {
+  char name[NAME_LIMIT];
+  char text[TEXT_LIMIT];
+  fill_text(name, sizeof(name), 'n');
+  fill_text(text, sizeof(text), '1');
+  char long_name[sizeof(name) + 2];
+  char long_text[sizeof(text) + 2];
+  (void)snprintf(long_name, sizeof(long_name), "%s" LONG_LETTER, name);
+  (void)snprintf(long_text, sizeof(long_text), "%s" LONG_LETTER, text);
+  const struct checkpoint_value value = {long_name, long_text};
+  char file_text[TEXT_SIZE];
+  char expected[MESSAGE_SIZE];
+  (void)snprintf(file_text, sizeof(file_text), "%s: %s2\n", long_name, long_text);
+  (void)snprintf(expected, sizeof(expected), OTHER_RUN_MESSAGE "its '%s' is '%s', and not '%s'.\n", name, text, text);
+  int wrong_count = refuse_other_value(value, file_text, expected);
+  return test_files_report("checkpoint_resume()", wrong_count, file_text, "a message cuts no letter of a value");
+}
+
+/**
+ * Check a missing name that has a letter of two bytes just where a message cuts it.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_cut_letter_of_a_name(void) {
+  char name[NAME_LIMIT];
+  char long_name[sizeof(name) + 2];
+  fill_text(name, sizeof(name), 'n');
+  (void)snprintf(long_name, sizeof(long_name), "%s" LONG_LETTER, name);
+  const struct checkpoint_value value = {long_name, "7"};
+  char expected[MESSAGE_SIZE];
+  (void)snprintf(expected, sizeof(expected), OTHER_RUN_MESSAGE "it has no value '%s' at this place.\n", name);
+  int wrong_count = refuse_other_value(value, WIDE_LINES, expected);
+  return test_files_report("checkpoint_resume()", wrong_count, WIDE_LINES, "a message cuts no letter of a name");
+}
+
+/** {@inheritdoc} */
+int run_foreign_unit_tests(void) {
+  int failure_count = check_other_runs();
+  failure_count += check_wrong_lines();
+  failure_count += check_long_values();
+  failure_count += check_cut_letters_of_a_value();
+  failure_count += check_cut_letter_of_a_name();
+  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+}

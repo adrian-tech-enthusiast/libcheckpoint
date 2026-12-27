@@ -12,22 +12,18 @@
 #include "kept_messages.h"
 #include "memory_unit_tests.h"
 #include "test_files.h"
+#include "test_run.h"
 
 /**
  * The file of the tests' run, before and after a part is added.
  */
-#define FILE_BEFORE "seed: 7\n1,a,b\n"
-#define FILE_AFTER FILE_BEFORE "0,a,b\n"
+#define FILE_BEFORE SHORT_LINE "1,a\n"
+#define FILE_AFTER FILE_BEFORE "0,a\n"
 
 /**
  * What is logged when the file can't be read, because the memory is missing.
  */
 #define READ_MESSAGE "ERROR checkpoint: cannot read '" TEST_PATH "': Cannot allocate memory.\n"
-
-/**
- * How many parts the run has.
- */
-#define PART_COUNT 3
 
 /**
  * More rounds than a function asks for memory.
@@ -37,40 +33,7 @@
 /**
  * The cells of each part.
  */
-static const char *const test_cells[] = {"a", "b"};
-
-/**
- * What the run depends on.
- */
-static const struct checkpoint_value test_values[] = {{"seed", "7"}};
-
-/**
- * The tests' run.
- */
-static const struct checkpoint_run test_run = {.path = TEST_PATH, .values = test_values, .value_count = 1, .part_count = PART_COUNT, .max_cell_count = 2};
-
-/**
- * Take every part: a checkpoint_taker.
- *
- * @param size_t part
- *   Not used.
- * @param const char *const *cells
- *   Not used.
- * @param size_t cell_count
- *   Not used.
- * @param void *context
- *   Not used.
- *
- * @return int
- *   0.
- */
-static int take_every_part(size_t part, const char *const *cells, size_t cell_count, void *context) {
-  (void)part;
-  (void)cells;
-  (void)cell_count;
-  (void)context;
-  return 0;
-}
+static const char *const test_cells[] = {"a"};
 
 /**
  * Stop to keep the messages, and look whether a failure has given its reason, once.
@@ -100,10 +63,10 @@ static enum allocator_job_result create_file(void *context) {
   (void)context;
   int wrong_count = test_files_write(FILE_BEFORE);
   wrong_count += kept_messages_start();
-  struct checkpoint *checkpoint = checkpoint_overwrite(&test_run);
+  struct checkpoint *checkpoint = checkpoint_overwrite(&short_run);
   int is_created = checkpoint != NULL;
   wrong_count += compare_message_count(is_created);
-  wrong_count += !test_files_are((is_created != 0) ? "seed: 7\n" : FILE_BEFORE);
+  wrong_count += !test_files_are((is_created != 0) ? SHORT_LINE : FILE_BEFORE);
   wrong_count += checkpoint_close(checkpoint);
   if (wrong_count != 0) {
     return ALLOCATOR_JOB_WRONG;
@@ -124,7 +87,7 @@ static enum allocator_job_result resume_file(void *context) {
   (void)context;
   int wrong_count = test_files_write(FILE_BEFORE);
   wrong_count += kept_messages_start();
-  struct checkpoint *checkpoint = checkpoint_resume(&test_run, take_every_part, NULL);
+  struct checkpoint *checkpoint = test_run_resume_short();
   int is_resumed = checkpoint != NULL;
   wrong_count += compare_message_count(is_resumed);
   if (is_resumed != 0) {
@@ -151,8 +114,8 @@ static enum allocator_job_result resume_file(void *context) {
 static enum allocator_job_result add_part(void *context) {
   (void)context;
   int write_status = test_files_write(FILE_BEFORE);
-  struct checkpoint *checkpoint = checkpoint_resume(&test_run, take_every_part, NULL);
-  int is_added = checkpoint != NULL && checkpoint_add(checkpoint, 0, test_cells, 2) == 0;
+  struct checkpoint *checkpoint = test_run_resume_short();
+  int is_added = checkpoint != NULL && checkpoint_add(checkpoint, 0, test_cells, 1) == 0;
   int close_status = checkpoint_close(checkpoint);
   int is_right = test_files_are((is_added != 0) ? FILE_AFTER : FILE_BEFORE);
   if (write_status != 0 || close_status != 0 || is_right == 0) {
@@ -214,14 +177,11 @@ int run_memory_unit_tests(struct allocator_counter *counter) {
     {"checkpoint_add()", add_part},
     {"checkpoint_count()", count_parts},
   };
-  int prepare_status = test_files_prepare();
-  int failures = unit_test_report("mkdir()", prepare_status == 0, "the folder of the tests");
-  for (size_t i = 0; i < (sizeof(cases) / sizeof(cases[0])); i++) {
+  int failure_count = 0;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     struct allocator_counter_report report = allocator_counter_fail_each(counter, cases[i].job, NULL, MOST_ROUNDS);
     printf("%s asked for memory %zu times.\n", cases[i].name, report.failed_count);
-    failures += unit_test_report(cases[i].name, report.failed_count > 0 && report.wrong_count == 0, "each request for memory fails once");
+    failure_count += unit_test_report(cases[i].name, report.failed_count > 0 && report.wrong_count == 0, "each request for memory fails once");
   }
-  prepare_status = test_files_prepare();
-  failures += test_files_report("unlink()", prepare_status, NULL, "the files of the tests are gone");
-  return (failures == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

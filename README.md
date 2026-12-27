@@ -99,25 +99,29 @@ Install the libraries above first. These commands then install version 1.1.1:
    ldconfig -p | grep libcheckpoint.so
    ```
 
-To put the library into your program instead, link `libcheckpoint.a` from the
-same release, and the other libraries after it. To build the library yourself,
-clone the repository, run `.github/build.sh`, and then
-`sudo .github/build.sh install`, which writes to `/usr/local`, or to the folder
-in `PREFIX`.
+To put the library into your program instead, link `libcheckpoint.a` from the same release, and the
+other libraries after it, in this order:
+
+```bash
+gcc -o my_program my_program.c libcheckpoint.a libcsv.a libfile.a libstr.a liblogger.a liballocator.a
+```
+
+To build the library yourself, clone the repository, run `.github/build.sh`, and then
+`sudo .github/build.sh install`, which writes to `/usr/local`, or to the folder in `PREFIX`.
 
 ## Usage
 
 ### Example
 
-It adds up 1/n² for the first eight million numbers, in eight parts. For all
-numbers, the sum would be π²/6, or 1.644934067. To show a stop, the first call
-of `add_up()` ends after three parts. The second one finds them in the file, and
-calculates only the other five:
+It adds up 1/n² for the first eight million numbers, in eight parts. For all numbers, the sum would
+be π²/6, or 1.644934067. To show a stop, the first call of `add_up()` ends after three parts. The
+second one finds them in the file, and calculates only the other five:
 
 ```c
 #include <stdio.h>
 #include <stdlib.h>
 #include <checkpoint.h>
+#include <strutils.h>
 
 #define PART_COUNT 8
 #define NUMBERS_PER_PART 1000000
@@ -125,12 +129,24 @@ calculates only the other five:
 // The library calls it for each part that is in the file.
 static int take_sum(size_t part, const char *const *cells, size_t cell_count, void *context) {
   double *sums = context;
-  char *end = NULL;
   if (cell_count != 1) {
     return 1;
   }
-  sums[part] = strtod(cells[0], &end);
-  return (*end == '\0') ? 0 : 1;
+  return (st_parse_double(cells[0], &sums[part]) == ST_NUMBER_READ) ? 0 : 1;
+}
+
+// Go on with the file of a run that was stopped, or start a new one.
+static struct checkpoint *open_run(const struct checkpoint_run *run, double *sums) {
+  size_t finished_count = 0;
+  enum checkpoint_status status = checkpoint_count(run->path, &finished_count);
+  if (status == CHECKPOINT_NONE) {
+    return checkpoint_create(run);
+  }
+  if (status == CHECKPOINT_FAILURE) {
+    return NULL;
+  }
+  printf("Going on with %zu finished parts.\n", finished_count);
+  return checkpoint_resume(run, take_sum, sums);
 }
 
 static double calculate_sum(size_t part) {
@@ -142,54 +158,62 @@ static double calculate_sum(size_t part) {
   return sum;
 }
 
-static int add_up(size_t most_parts) {
-  // Everything that the results depend on stands in the file.
-  const struct checkpoint_value values[] = {{"formula", "1/(n*n)"}, {"numbers per part", "1000000"}};
-  const struct checkpoint_run run = {.path = "sums.txt", .values = values, .value_count = 2, .part_count = PART_COUNT, .max_cell_count = 1};
-  double sums[PART_COUNT] = {0.0};
-
-  // Is there a file from before?
-  size_t finished_count = 0;
-  enum checkpoint_status status = checkpoint_count(run.path, &finished_count);
-  struct checkpoint *checkpoint = NULL;
-  if (status == CHECKPOINT_NONE) {
-    checkpoint = checkpoint_create(&run);
-  } else if (status == CHECKPOINT_STOPPED) {
-    printf("Going on with %zu finished parts.\n", finished_count);
-    checkpoint = checkpoint_resume(&run, take_sum, sums);
+// Add a part as soon as its sum is there. When it can't be written, as on a full disk, the
+// calculation goes on, and only the file misses the part.
+static void add_sum(struct checkpoint *checkpoint, size_t part, double sum) {
+  char number[ST_DOUBLE_TEXT_SIZE];
+  st_write_double(sum, number, sizeof(number));
+  const char *const cells[] = {number};
+  if (checkpoint_add(checkpoint, part, cells, 1) != 0) {
+    fprintf(stderr, "Part %zu isn't in the file.\n", part);
   }
-  if (checkpoint == NULL) {
-    fprintf(stderr, "Cannot use the file '%s'.\n", run.path);
-    return 1;
-  }
+}
 
-  // Calculate what is missing, and add each part as soon as it is there.
+// Calculate the parts that are missing, but only the first most_parts of them. It gives the
+// number of those that are missing afterwards.
+static size_t calculate_parts(struct checkpoint *checkpoint, size_t most_parts, double *sums) {
   size_t calculated_count = 0;
-  for (size_t part = 0; part < PART_COUNT && calculated_count < most_parts; part++) {
-    if (checkpoint_has_part(checkpoint, part) == 0) {
-      char number[40];
-      sums[part] = calculate_sum(part);
-      snprintf(number, sizeof(number), "%.17g", sums[part]);
-      const char *const cells[] = {number};
-      if (checkpoint_add(checkpoint, part, cells, 1) != 0) {
-        fprintf(stderr, "Cannot write to '%s'.\n", run.path);
-      }
-      calculated_count++;
+  size_t missing_count = 0;
+  for (size_t part = 0; part < PART_COUNT; part++) {
+    if (checkpoint_has_part(checkpoint, part)) {
+      continue;
     }
+    if (calculated_count == most_parts) {
+      missing_count++;
+      continue;
+    }
+    sums[part] = calculate_sum(part);
+    add_sum(checkpoint, part, sums[part]);
+    calculated_count++;
   }
   printf("Calculated %zu parts.\n", calculated_count);
+  return missing_count;
+}
 
-  // A run that isn't complete goes on later.
-  if (finished_count + calculated_count < PART_COUNT) {
-    return checkpoint_close(checkpoint);
-  }
-
-  // The file goes only when all results are safe, here on the screen.
+static void print_total(const double *sums) {
   double total = 0.0;
   for (size_t part = PART_COUNT; part > 0; part--) {
     total += sums[part - 1];
   }
   printf("The sum is %.9f.\n", total);
+}
+
+static int add_up(size_t most_parts) {
+  // Everything that the results depend on stands in the file.
+  const struct checkpoint_value values[] = {{"formula", "1/(n*n)"}, {"numbers per part", "1000000"}};
+  const struct checkpoint_run run = {.path = "sums.txt", .values = values, .value_count = 2, .part_count = PART_COUNT, .max_cell_count = 1};
+  double sums[PART_COUNT] = {0.0};
+  struct checkpoint *checkpoint = open_run(&run, sums);
+  if (checkpoint == NULL) {
+    fprintf(stderr, "Cannot use the file '%s'.\n", run.path);
+    return 1;
+  }
+  if (calculate_parts(checkpoint, most_parts, sums) > 0) {
+    // The run isn't complete, and goes on later.
+    return checkpoint_close(checkpoint);
+  }
+  // The file goes only when all results are safe, here on the screen.
+  print_total(sums);
   return checkpoint_finish(checkpoint);
 }
 
@@ -215,11 +239,10 @@ The sum is 1.644933942.
 - **Name everything that the results depend on:** the settings, the seed, the
   version of the program. The library can only refuse a run whose values are
   different. A long one, such as an input file, is given as its checksum.
-- **A number comes back with the same bits** when it is written with 17 digits,
-  `%.17g`, or with `%a`. In a program that sets a language with `setlocale()`,
-  both use the point or the comma of that language. The functions
-  `st_write_double()` and `st_parse_double()` of
-  [libstr](https://github.com/adrian-tech-enthusiast/libstr) always use a point.
+- **A number comes back with the same bits** when `st_write_double()` writes it and
+  `st_parse_double()` reads it, as in the example. Both are functions of
+  [libstr](https://github.com/adrian-tech-enthusiast/libstr). `printf()` with `%.17g` or `%a` does
+  the same, but it uses the comma of the language that a program sets with `setlocale()`.
 - **Several threads can calculate,** but one at a time may call
   `checkpoint_add()`. Put it into a critical section.
 - **Some network drives have no locks.** The run goes on there, and a warning says
@@ -232,6 +255,12 @@ The sum is 1.644933942.
   part again.
 - **A run without a part leaves no file:** `checkpoint_close()` deletes it, because
   there is nothing to go on with.
+- **The path has to lead to the run's file until its end.** `checkpoint_close()` and
+  `checkpoint_finish()` return 1 when somebody has deleted, moved or replaced the file, and leave
+  alone what stands there, such as the file of another run. So a program with a relative path
+  doesn't change its folder meanwhile.
+- **A symbolic link:** when the path is one, `checkpoint_finish()` deletes the link, and the file behind
+  it stays.
 - **After `fork()`,** the child has the open file too. Nobody else gets it before
   both have closed it or ended.
 - **A power failure** can lose the parts of the last half minute or so: they are
@@ -241,7 +270,7 @@ The sum is 1.644933942.
 
 ### Compiling
 
-Save an example as `my_program.c`, and link it with the libraries:
+Save the example as `my_program.c`, and link it with the libraries:
 
 ```bash
 gcc -o my_program my_program.c -lcheckpoint -lcsv -lfile -lstr -llogger -lallocator
@@ -260,11 +289,61 @@ Each function is described in [`include/checkpoint.h`](include/checkpoint.h).
 | `int checkpoint_has_part(const struct checkpoint *checkpoint, size_t part)` | Tells whether a part was in the file, or was given to `checkpoint_add()`: 1 or 0. |
 | `int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count)` | Adds a finished part; 0 when it is in the file. |
 | `int checkpoint_close(struct checkpoint *checkpoint)` | Closes the file and keeps it, so that the run can go on; 0 when every part is in it. |
-| `int checkpoint_finish(struct checkpoint *checkpoint)` | Closes and deletes the file of a complete run; 0 on success, and 1 when parts are missing, which keeps the file. |
+| `int checkpoint_finish(struct checkpoint *checkpoint)` | Closes and deletes the file of a complete run; 0 on success. With parts missing, it does what `checkpoint_close()` does, and returns 1. |
 
 `struct checkpoint_run` has the path of the file, the values that the results
 depend on, the number of parts, and the most cells of a part. `struct
 checkpoint_value` is a name and a text. `struct checkpoint` is opaque.
+
+## From version 1 to version 2
+
+A run that version 1 has begun goes on with version 2: the file is the same. The libraries that this
+one needs have new major versions too, see [Requirements](#requirements). When your program calls
+them itself, their READMEs say what changes.
+
+**What the compiler doesn't find.** These calls look the same, and do something else:
+
+| Call | Version 1 | Version 2 |
+|---|---|---|
+| `checkpoint_create()` where there is a file | replaced it, and its parts were lost | returns NULL, and the file stays. `checkpoint_overwrite()` replaces it |
+| `checkpoint_count()` of a file that can be read and not written | gave `CHECKPOINT_STOPPED` | gives `CHECKPOINT_FAILURE`, because no run can go on with it |
+| `checkpoint_count()` without a file, or after a failure | left the number as it was | sets it to 0 |
+
+**What the compiler finds:**
+
+| Version 1 | Version 2 |
+|---|---|
+| `checkpoint_resume(&run, taker, context, is_finished)` | `checkpoint_resume(&run, taker, context)` |
+| `is_finished[part]` | `checkpoint_has_part(checkpoint, part)`, in a new run too |
+| `checkpoint_close(checkpoint, 0)` | `checkpoint_close(checkpoint)` |
+| `checkpoint_close(checkpoint, 1)` | `checkpoint_finish(checkpoint)` |
+
+The two functions that end a run also have other rules:
+
+- **`checkpoint_finish()` asks whether the run is complete.** `checkpoint_close(checkpoint, 1)`
+  deleted the file whichever parts were missing. Now it stays then, and the function returns 1. A
+  part that couldn't be written isn't missing: the program has it.
+- **`checkpoint_close()` deletes a file without a part.** A program that closed such a run as
+  complete, to get rid of the file, doesn't need to do that any more.
+- **`checkpoint_close()` returns 1 when the next start will miss something:** after a part that
+  couldn't be written, and when the path doesn't lead to the file any more, because somebody has
+  deleted it. Both gave 0.
+
+Two more things are different on the disk:
+
+- **A new file has the ending `.unfinished`** until its first lines are complete, and not `.new`.
+  When version 1 was stopped at that moment, its `.new` file stays, and you can delete it.
+- **On a drive without locks,** version 1 refused every file. Version 2 goes on, and sends a warning
+  to liblogger.
+
+## Contributing
+
+Bug reports and pull requests are welcome.
+
+1. Fork the repository, and create a branch for your change.
+2. Make the change with a test for it, and run `.github/build.sh`, which builds the library and runs
+   the tests.
+3. Open a pull request that says what you changed and why.
 
 ## License
 
