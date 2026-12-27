@@ -116,6 +116,21 @@ static int check_incomplete_run(void) {
 }
 
 /**
+ * Finish a run that misses only its last part.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_run_without_last_part(void) {
+  int wrong_count = test_files_write(SHORT_LINE "1,a\n0,a\n");
+  struct checkpoint *checkpoint = test_run_resume_short();
+  wrong_count += kept_messages_start();
+  wrong_count += checkpoint_finish(checkpoint) != 1;
+  wrong_count += !kept_messages_are(MESSAGE_START "cannot finish '" TEST_PATH "' with 1 of its 3 parts missing.\n");
+  return test_files_report("checkpoint_finish()", wrong_count, SHORT_LINE "1,a\n0,a\n", "the file stays when only the last part is missing");
+}
+
+/**
  * Finish a run that has every part. Those of the file and new ones count alike.
  *
  * @return int
@@ -427,6 +442,7 @@ int run_end_unit_tests(void) {
   int failure_count = check_parts_of_new_run();
   failure_count += check_parts_of_old_run();
   failure_count += check_incomplete_run();
+  failure_count += check_run_without_last_part();
   failure_count += check_complete_run();
   failure_count += check_new_run_without_part();
   failure_count += check_old_run_without_part();

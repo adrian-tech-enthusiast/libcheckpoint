@@ -7,13 +7,28 @@
 #define MESSAGES_H
 
 /**
- * The room for a message, the most bytes of a path in it, and the room for what it shows of a
- * value's name, of a value's text, and of a reason that the system gave.
+ * The room for a whole message.
  */
 #define CHECKPOINT_MESSAGE_SIZE 1024
+
+/**
+ * The most bytes that a message shows of a path. A longer one loses its beginning.
+ */
 #define CHECKPOINT_PATH_LENGTH 450
+
+/**
+ * The room for what a message shows of the name of a value: 60 bytes.
+ */
 #define CHECKPOINT_NAME_SIZE 61
+
+/**
+ * The room for what a message shows of the text of a value: 160 bytes.
+ */
 #define CHECKPOINT_TEXT_SIZE 161
+
+/**
+ * The room for the reason that the system gives.
+ */
 #define CHECKPOINT_REASON_SIZE 128
 
 /**

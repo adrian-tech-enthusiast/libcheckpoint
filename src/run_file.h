@@ -95,7 +95,8 @@ void checkpoint_internal_log_read_error(const char *path, int error_number);
  *
  * It goes before the next part comes. If new lines took its place, a power failure could
  * leave the end of a new line without its beginning, because no file system promises an
- * order for bytes inside a file. Behind its end, it leaves zeros or nothing.
+ * order for the bytes inside a file. A line behind the end of the file is safe: after a power
+ * failure, a file system leaves zeros or nothing where it is missing.
  *
  * @param FILE *stream
  *   The open file. It stands at its new end afterwards.

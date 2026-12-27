@@ -1,10 +1,10 @@
 /**
- * @file checkpoint_fields.h
- * @brief What the library knows about the open file of a run.
+ * @file open_run.h
+ * @brief The open run: what the library knows about it, and its memory.
  */
 
-#ifndef CHECKPOINT_FIELDS_H
-#define CHECKPOINT_FIELDS_H
+#ifndef OPEN_RUN_H
+#define OPEN_RUN_H
 
 #include <stdio.h>
 #include "../include/checkpoint.h"
@@ -72,4 +72,24 @@ struct checkpoint {
   int is_broken;
 };
 
-#endif // CHECKPOINT_FIELDS_H
+/**
+ * Get the memory for a run, and open nothing yet.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run, which was checked.
+ *
+ * @return struct checkpoint*
+ *   The run, which checkpoint_internal_free_run() frees; NULL when the memory is missing,
+ *   with the reason logged.
+ */
+struct checkpoint* checkpoint_internal_prepare_run(const struct checkpoint_run *run);
+
+/**
+ * Free the memory of a run. Its file is closed already, or was never open.
+ *
+ * @param struct checkpoint *checkpoint
+ *   The run.
+ */
+void checkpoint_internal_free_run(struct checkpoint *checkpoint);
+
+#endif // OPEN_RUN_H

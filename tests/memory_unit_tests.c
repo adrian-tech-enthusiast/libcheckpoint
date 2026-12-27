@@ -36,22 +36,28 @@
 static const char *const test_cells[] = {"a"};
 
 /**
- * Stop to keep the messages, and look whether a failure has given its reason, once.
+ * Stop to keep the messages, and look whether a call that failed has given one of its
+ * reasons, once. A call that went well gives none.
  *
  * @param int is_done
  *   1 when the call went well, and 0 when it failed.
+ * @param const char *const *reasons
+ *   The reasons that it can have without memory.
+ * @param size_t reason_count
+ *   How many there are.
  *
  * @return int
- *   0 when there was one message for a failure, and none otherwise; else 1.
+ *   0 when it is so; otherwise 1.
  */
-static int compare_message_count(int is_done) {
-  size_t count = kept_messages_count();
-  size_t expected_count = (is_done != 0) ? 0 : 1;
-  return (count == expected_count) ? 0 : 1;
+static int compare_message(int is_done, const char *const *reasons, size_t reason_count) {
+  if (is_done != 0) {
+    return !kept_messages_are("");
+  }
+  return !kept_messages_are_one_of(reasons, reason_count);
 }
 
 /**
- * Start a new file: an allocator_job.
+ * Start a new file: an allocator_job_function.
  *
  * @param void *context
  *   Not used.
@@ -60,12 +66,16 @@ static int compare_message_count(int is_done) {
  *   ALLOCATOR_JOB_FAILED when the function fails, and the earlier file is as it was.
  */
 static enum allocator_job_result create_file(void *context) {
+  static const char *const reasons[] = {
+    "the memory is missing.",
+    "cannot start the '.unfinished' file of '" TEST_PATH "': Cannot allocate memory.",
+  };
   (void)context;
   int wrong_count = test_files_write(FILE_BEFORE);
   wrong_count += kept_messages_start();
   struct checkpoint *checkpoint = checkpoint_overwrite(&short_run);
   int is_created = checkpoint != NULL;
-  wrong_count += compare_message_count(is_created);
+  wrong_count += compare_message(is_created, reasons, sizeof(reasons) / sizeof(reasons[0]));
   wrong_count += !test_files_are((is_created != 0) ? SHORT_LINE : FILE_BEFORE);
   wrong_count += checkpoint_close(checkpoint);
   if (wrong_count != 0) {
@@ -75,7 +85,7 @@ static enum allocator_job_result create_file(void *context) {
 }
 
 /**
- * Go on with a file: an allocator_job.
+ * Go on with a file: an allocator_job_function.
  *
  * @param void *context
  *   Not used.
@@ -84,12 +94,18 @@ static enum allocator_job_result create_file(void *context) {
  *   ALLOCATOR_JOB_FAILED when the function fails, and the file is as it was.
  */
 static enum allocator_job_result resume_file(void *context) {
+  static const char *const reasons[] = {
+    "the memory is missing.",
+    "cannot read '" TEST_PATH "': Cannot allocate memory.",
+    "cannot go on with '" TEST_PATH "': its line 2 can't be read: there is no memory left.",
+    "cannot go on with '" TEST_PATH "': its line 2 can't be read: there is no memory left for the record.",
+  };
   (void)context;
   int wrong_count = test_files_write(FILE_BEFORE);
   wrong_count += kept_messages_start();
   struct checkpoint *checkpoint = test_run_resume_short();
   int is_resumed = checkpoint != NULL;
-  wrong_count += compare_message_count(is_resumed);
+  wrong_count += compare_message(is_resumed, reasons, sizeof(reasons) / sizeof(reasons[0]));
   if (is_resumed != 0) {
     wrong_count += checkpoint_has_part(checkpoint, 0) || !checkpoint_has_part(checkpoint, 1);
   }
@@ -102,30 +118,7 @@ static enum allocator_job_result resume_file(void *context) {
 }
 
 /**
- * Add a part to an open file: an allocator_job. A round in which the file can't be opened
- * has failed too.
- *
- * @param void *context
- *   Not used.
- *
- * @return enum allocator_job_result
- *   ALLOCATOR_JOB_FAILED when a function fails, and the file has the parts from before.
- */
-static enum allocator_job_result add_part(void *context) {
-  (void)context;
-  int write_status = test_files_write(FILE_BEFORE);
-  struct checkpoint *checkpoint = test_run_resume_short();
-  int is_added = checkpoint != NULL && checkpoint_add(checkpoint, 0, test_cells, 1) == 0;
-  int close_status = checkpoint_close(checkpoint);
-  int is_right = test_files_are((is_added != 0) ? FILE_AFTER : FILE_BEFORE);
-  if (write_status != 0 || close_status != 0 || is_right == 0) {
-    return ALLOCATOR_JOB_WRONG;
-  }
-  return (is_added != 0) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_FAILED;
-}
-
-/**
- * Count the parts of a file: an allocator_job.
+ * Count the parts of a file: an allocator_job_function.
  *
  * @param void *context
  *   Not used.
@@ -164,20 +157,37 @@ struct memory_case {
   /**
    * The job that calls it.
    *
-   * @var allocator_job job.
+   * @var allocator_job_function job.
    */
-  allocator_job job;
+  allocator_job_function job;
 };
 
+/**
+ * Add a part while there is no memory at all.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_adding(void) {
+  struct allocator_counter *counter = allocator_counter_of_program();
+  int wrong_count = test_files_write(FILE_BEFORE);
+  struct checkpoint *checkpoint = test_run_resume_short();
+  allocator_counter_fail_from(counter, 1);
+  wrong_count += checkpoint_add(checkpoint, 0, test_cells, 1);
+  allocator_counter_fail_none(counter);
+  wrong_count += checkpoint_close(checkpoint);
+  return test_files_report("checkpoint_add()", wrong_count, FILE_AFTER, "it needs no memory");
+}
+
 /** {@inheritdoc} */
-int run_memory_unit_tests(struct allocator_counter *counter) {
+int run_memory_unit_tests(void) {
   static const struct memory_case cases[] = {
     {"checkpoint_overwrite()", create_file},
     {"checkpoint_resume()", resume_file},
-    {"checkpoint_add()", add_part},
     {"checkpoint_count()", count_parts},
   };
-  int failure_count = 0;
+  struct allocator_counter *counter = allocator_counter_of_program();
+  int failure_count = check_adding();
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     struct allocator_counter_report report = allocator_counter_fail_each(counter, cases[i].job, NULL, MOST_ROUNDS);
     printf("%s asked for memory %zu times.\n", cases[i].name, report.failed_count);

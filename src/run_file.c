@@ -26,6 +26,27 @@ static void warn_without_lock(FILE *stream, const char *path) {
 }
 
 /**
+ * Look whether a file that is locked now is still the one at its path. Between the opening and
+ * the lock, another program can have finished with it and taken it away. Its lock is gone then,
+ * but this isn't the run's file any more.
+ *
+ * @param FILE *stream
+ *   The open file.
+ * @param const char *path
+ *   Its path.
+ *
+ * @return int
+ *   0 when it is; otherwise 1, with the reason logged.
+ */
+static int check_locked_file(FILE *stream, const char *path) {
+  if (file_is_at(stream, path)) {
+    return 0;
+  }
+  checkpoint_internal_log_about_file(path, "is in use by another program.");
+  return 1;
+}
+
+/**
  * Lock an open file, so that no other program can use it until it is closed.
  *
  * @param FILE *stream
@@ -38,22 +59,20 @@ static void warn_without_lock(FILE *stream, const char *path) {
  *   file stays open.
  */
 static int lock_file(FILE *stream, const char *path) {
-  int lock_error = (file_lock(stream) == 0) ? 0 : errno;
-  if (lock_error == ENOLCK) {
+  if (file_lock(stream) == 0) {
+    return check_locked_file(stream, path);
+  }
+  // Nobody is warned here, because an earlier file can also be one that is replaced or refused.
+  // When a run gets the file, warn_without_lock() asks for the lock once more.
+  if (errno == ENOLCK) {
     return 0;
   }
-  if (lock_error != 0 && lock_error != EWOULDBLOCK) {
-    checkpoint_internal_log_system_error("lock", path, lock_error);
-    return 1;
-  }
-
-  // Between the opening and the lock, another program can have finished with the file and
-  // taken it away. Its lock is gone then, but this isn't the run's file any more.
-  if (lock_error != 0 || !file_is_at(stream, path)) {
+  if (errno == EWOULDBLOCK) {
     checkpoint_internal_log_about_file(path, "is in use by another program.");
     return 1;
   }
-  return 0;
+  checkpoint_internal_log_system_error("lock", path, errno);
+  return 1;
 }
 
 /** {@inheritdoc} */

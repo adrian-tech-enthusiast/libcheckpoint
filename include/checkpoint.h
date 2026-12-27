@@ -244,7 +244,7 @@ struct checkpoint* checkpoint_overwrite(const struct checkpoint_run *run);
  *
  * @param const struct checkpoint_run *run
  *   The run. It isn't needed any more after the call.
- * @param checkpoint_take_function taker
+ * @param checkpoint_take_function take_part
  *   Gets the cells of each part, in the order of the file. When the file is refused
  *   later, it has had some of them.
  * @param void *context
@@ -256,7 +256,7 @@ struct checkpoint* checkpoint_overwrite(const struct checkpoint_run *run);
  *   is refused, another program has the file, it can't be read or written, or the memory is
  *   missing. The file then still has every complete line.
  */
-struct checkpoint* checkpoint_resume(const struct checkpoint_run *run, checkpoint_take_function taker, void *context);
+struct checkpoint* checkpoint_resume(const struct checkpoint_run *run, checkpoint_take_function take_part, void *context);
 
 /**
  * Tell whether a part is given: it was in the file, or was given to checkpoint_add(). The
