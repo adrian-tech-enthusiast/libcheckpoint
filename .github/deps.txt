@@ -4,6 +4,6 @@ libstatemachine v2.0.1 public
 libstr v5.1.1 public
 liblogger v2.0.1 public
 libfile v3.1.2 public
-libcsv v2.0.0 public
+libcsv v3.0.0 public
 libprng v3.0.0 public tests
 libtest v3.0.0 public tests
