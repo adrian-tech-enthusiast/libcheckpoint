@@ -29,7 +29,7 @@
  * @return const char*
  *   The reason; NULL when the value is right.
  */
-static const char *check_value(const struct checkpoint_value *value) {
+static const char* check_value(const struct checkpoint_value *value) {
   if (value->name == NULL || value->text == NULL) {
     return "a value of the run has no name or no text.";
   }
@@ -53,7 +53,7 @@ static const char *check_value(const struct checkpoint_value *value) {
  * @return const char*
  *   The first reason; NULL when each value is right.
  */
-static const char *check_values(const struct checkpoint_run *run) {
+static const char* check_values(const struct checkpoint_run *run) {
   for (size_t i = 0; i < run->value_count; i++) {
     const char *reason = check_value(&run->values[i]);
     if (reason != NULL) {
@@ -64,7 +64,7 @@ static const char *check_values(const struct checkpoint_run *run) {
 }
 
 /** {@inheritdoc} */
-const char *checkpoint_check_run(const struct checkpoint_run *run) {
+const char* checkpoint_internal_check_run(const struct checkpoint_run *run) {
   if (run == NULL || run->path == NULL) {
     return "there is no run, or it has no path.";
   }
@@ -82,7 +82,7 @@ const char *checkpoint_check_run(const struct checkpoint_run *run) {
 }
 
 /** {@inheritdoc} */
-char *checkpoint_make_first_lines(const struct checkpoint_run *run) {
+char* checkpoint_internal_make_first_lines(const struct checkpoint_run *run) {
   struct st_buffer *buffer = st_buffer_create(CHECKPOINT_FIRST_CAPACITY);
   for (size_t i = 0; i < run->value_count; i++) {
     // The buffer remembers a piece for which the memory was missing, and gives no text then.
@@ -107,7 +107,7 @@ char *checkpoint_make_first_lines(const struct checkpoint_run *run) {
  * @return const char*
  *   What stands behind the name; NULL when the line is of another value.
  */
-static const char *find_value_text(const struct checkpoint_value *value, const char *line) {
+static const char* find_value_text(const struct checkpoint_value *value, const char *line) {
   size_t name_length = strlen(value->name);
   if (strncmp(line, value->name, name_length) != 0) {
     return NULL;
@@ -164,7 +164,7 @@ static void log_other_text(const char *path, const struct checkpoint_value *valu
   char difference[CHECKPOINT_MESSAGE_SIZE];
   // The room is enough for a name and two texts of the greatest length.
   (void)snprintf(difference, sizeof(difference), "is from another run: its '%s' is '%s', and not '%s'.", name, file_text, run_text);
-  checkpoint_log_about_file(path, difference);
+  checkpoint_internal_log_about_file(path, difference);
 }
 
 /**
@@ -182,7 +182,7 @@ static void log_missing_value(const char *path, const struct checkpoint_value *v
   char difference[CHECKPOINT_MESSAGE_SIZE];
   // The room is enough for a name of the greatest length.
   (void)snprintf(difference, sizeof(difference), "is from another run: it has no value '%s' at this place.", name);
-  checkpoint_log_about_file(path, difference);
+  checkpoint_internal_log_about_file(path, difference);
 }
 
 /**
@@ -214,7 +214,7 @@ static int compare_value(const struct checkpoint_value *value, const char *line,
 }
 
 /** {@inheritdoc} */
-const char *checkpoint_compare_values(const struct checkpoint_run *run, const char *text) {
+const char* checkpoint_internal_compare_values(const struct checkpoint_run *run, const char *text) {
   const char *line = text;
   for (size_t i = 0; i < run->value_count; i++) {
     if (compare_value(&run->values[i], line, run->path) != 0) {

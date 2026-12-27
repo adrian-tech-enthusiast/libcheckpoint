@@ -4,11 +4,11 @@
 |---|---|
 | ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/libcheckpoint/actions/workflows/unit-tests.yml) |
 
-A C library that lets a long calculation go on after a stop. The calculation
-consists of parts that don't depend on each other, such as 200 simulations or
-10,000 files. The library writes each finished part to a file at once. After a
-power failure, a restart or a crash, the program starts again, and only the
-parts that were running are lost.
+A C library that lets a long calculation go on after a stop. The calculation consists of parts that
+don't depend on each other, such as 200 simulations or 10,000 files. The library writes each
+finished part to a file at once. When the program was killed or has crashed, it starts again, and
+only the parts that were running are lost. A power failure can also take the parts of the last half
+minute, and they are calculated again too.
 
 ## Features
 
@@ -69,10 +69,10 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [2.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v2.3.0) or later | gives the memory, and lets your program replace where it comes from |
-| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [5.1.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v5.1.0) or later | reads the number of a part, puts the first lines together, and shortens a text for a message |
-| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.0.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.0.0) or later | gets the reason when a function fails |
-| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [3.1.1](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v3.1.1) or later | gives a new file its name when it is complete, and reads, opens, locks, closes and deletes it |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.0.0) or later | gives the memory, and lets your program replace where it comes from |
+| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [5.1.1](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v5.1.1) or later | reads the number of a part, puts the first lines together, and shortens a text for a message |
+| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.0.1](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.0.1) or later | gets the reason when a function fails |
+| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [3.1.2](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v3.1.2) or later | gives a new file its name when it is complete, and reads, opens, locks, closes and deletes it |
 | [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [2.0.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v2.0.0) or later | writes and reads the cells of a part |
 
 The tests also need libtest and libprng.
@@ -136,7 +136,7 @@ static int take_sum(size_t part, const char *const *cells, size_t cell_count, vo
 }
 
 // Go on with the file of a run that was stopped, or start a new one.
-static struct checkpoint *open_run(const struct checkpoint_run *run, double *sums) {
+static struct checkpoint* open_run(const struct checkpoint_run *run, double *sums) {
   size_t finished_count = 0;
   enum checkpoint_status status = checkpoint_count(run->path, &finished_count);
   if (status == CHECKPOINT_NONE) {
@@ -162,7 +162,7 @@ static double calculate_sum(size_t part) {
 // calculation goes on, and only the file misses the part.
 static void add_sum(struct checkpoint *checkpoint, size_t part, double sum) {
   char number[ST_DOUBLE_TEXT_SIZE];
-  st_write_double(sum, number, sizeof(number));
+  (void)st_write_double(sum, number, sizeof(number)); // The room fits every number.
   const char *const cells[] = {number};
   if (checkpoint_add(checkpoint, part, cells, 1) != 0) {
     fprintf(stderr, "Part %zu isn't in the file.\n", part);
@@ -259,13 +259,13 @@ The sum is 1.644933942.
   `checkpoint_finish()` return 1 when somebody has deleted, moved or replaced the file, and leave
   alone what stands there, such as the file of another run. So a program with a relative path
   doesn't change its folder meanwhile.
-- **A symbolic link:** when the path is one, `checkpoint_finish()` deletes the link, and the file behind
-  it stays.
+- **A symbolic link:** when the path is one, `checkpoint_finish()` deletes the link, and the file
+  behind it stays.
 - **After `fork()`,** the child has the open file too. Nobody else gets it before
   both have closed it or ended.
-- **A power failure** can lose the parts of the last half minute or so: they are
-  with the system by then, but not yet on the disk. They are calculated again.
-  Some file systems leave zero bytes in their place, and the library knows that.
+- **A power failure** can also take the parts of the last half minute: the system has them by then,
+  but mostly not yet the disk. They are calculated again. Some file systems leave zero bytes in
+  their place, and the library knows that.
 - **The whole file is read into the memory** when the run goes on.
 
 ### Compiling
@@ -283,9 +283,9 @@ Each function is described in [`include/checkpoint.h`](include/checkpoint.h).
 | Function | What it does |
 |---|---|
 | `enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out)` | Tells whether a run was stopped, and how many parts its file has: `CHECKPOINT_NONE`, `CHECKPOINT_STOPPED`, or `CHECKPOINT_FAILURE` when the file can't be read and written. |
-| `struct checkpoint *checkpoint_create(const struct checkpoint_run *run)` | Starts the file of a new run; NULL on failure, also when there is a file already. |
-| `struct checkpoint *checkpoint_overwrite(const struct checkpoint_run *run)` | Starts the file of a new run, in the place of an earlier one; NULL on failure, also when another program has the file. |
-| `struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context)` | Goes on with the file of a run that was stopped, and gives each part to `taker`; NULL when the file is of another run, is in use, or can't be read and written. |
+| `struct checkpoint* checkpoint_create(const struct checkpoint_run *run)` | Starts the file of a new run; NULL on failure, also when there is a file already. |
+| `struct checkpoint* checkpoint_overwrite(const struct checkpoint_run *run)` | Starts the file of a new run, in the place of an earlier one; NULL on failure, also when another program has the file. |
+| `struct checkpoint* checkpoint_resume(const struct checkpoint_run *run, checkpoint_take_function take_part, void *context)` | Goes on with the file of a run that was stopped, and gives each part to `take_part`; NULL when the file is of another run, is in use, or can't be read and written. |
 | `int checkpoint_has_part(const struct checkpoint *checkpoint, size_t part)` | Tells whether a part was in the file, or was given to `checkpoint_add()`: 1 or 0. |
 | `int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count)` | Adds a finished part; 0 when it is in the file. |
 | `int checkpoint_close(struct checkpoint *checkpoint)` | Closes the file and keeps it, so that the run can go on; 0 when every part is in it. |
@@ -294,6 +294,28 @@ Each function is described in [`include/checkpoint.h`](include/checkpoint.h).
 `struct checkpoint_run` has the path of the file, the values that the results
 depend on, the number of parts, and the most cells of a part. `struct
 checkpoint_value` is a name and a text. `struct checkpoint` is opaque.
+
+## How it is built
+
+Each file of `src/` is one part, and each one calls only those above it. The first four are for the
+library itself:
+
+| File | What it does |
+|---|---|
+| `messages.c` | sends a reason to liblogger, with the path of the file when it is about one |
+| `run_values.c` | checks what the caller says about a run, writes its values as the first lines of the file, and compares them with those of an earlier file |
+| `run_file.c` | has the file of a run: starts it, opens it so that no other program has it, reads its complete lines, and cuts off the piece behind them |
+| `parts.c` | has the line of a part: checks a part, writes it, counts the lines, and reads them again |
+| `open_run.c` | has the open run: its memory, which parts it has, and how a new one comes into the file |
+| `run_start.c` | begins a run: counts the parts of a file, starts a new one, or goes on with one that was stopped |
+| `run_end.c` | ends a run: its file stays, so that the run can go on, or is deleted |
+
+So `checkpoint_resume()` in `run_start.c` lets `run_values.c` check the run, and gets the memory
+from `open_run.c`. `run_file.c` opens and locks the file, and reads its complete lines as one text.
+`run_values.c` compares the lines at the top. `parts.c` reads each line after them, hands its cells
+to the caller's function, and marks the part. In the end, `run_file.c` cuts off what stands behind
+the last complete line. From then on, `checkpoint_add()` in `open_run.c` lets `parts.c` write each
+new part to the end of the file.
 
 ## From version 1 to version 2
 
@@ -313,7 +335,8 @@ them itself, their READMEs say what changes.
 
 | Version 1 | Version 2 |
 |---|---|
-| `checkpoint_resume(&run, taker, context, is_finished)` | `checkpoint_resume(&run, taker, context)` |
+| `checkpoint_resume(&run, take_part, context, is_finished)` | `checkpoint_resume(&run, take_part, context)` |
+| the type `checkpoint_taker` | `checkpoint_take_function`. A program that only hands its function over compiles as before |
 | `is_finished[part]` | `checkpoint_has_part(checkpoint, part)`, in a new run too |
 | `checkpoint_close(checkpoint, 0)` | `checkpoint_close(checkpoint)` |
 | `checkpoint_close(checkpoint, 1)` | `checkpoint_finish(checkpoint)` |

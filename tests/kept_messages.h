@@ -25,9 +25,8 @@ int kept_messages_start(void);
  * Stop, and compare what was kept.
  *
  * @param const char *expected
- *   Every message with a line end behind it, such as "ERROR checkpoint: the text.
-". "" for
- *   none.
+ *   Every message with a line end behind it, such as "ERROR checkpoint: the text.\n".
+ *   "" for none.
  *
  * @return int
  *   1 when it is the same; otherwise 0, and what was kept is printed.
@@ -48,11 +47,16 @@ int kept_messages_are(const char *expected);
 int kept_messages_are_reasons(const char *const *reasons, size_t reason_count);
 
 /**
- * Stop, and count what was kept.
+ * Stop, and compare what was kept with the reasons that a single failure can have.
  *
- * @return size_t
- *   How many messages came.
+ * @param const char *const *reasons
+ *   The reasons, without MESSAGE_START and the line end.
+ * @param size_t reason_count
+ *   How many there are.
+ *
+ * @return int
+ *   1 when one message came, with one of them; otherwise 0, and what was kept is printed.
  */
-size_t kept_messages_count(void);
+int kept_messages_are_one_of(const char *const *reasons, size_t reason_count);
 
 #endif // KEPT_MESSAGES_H

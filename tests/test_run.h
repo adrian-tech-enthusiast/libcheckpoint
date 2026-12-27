@@ -51,6 +51,11 @@ extern const struct checkpoint_run short_run;
 extern const struct checkpoint_run wide_run;
 
 /**
+ * One of the two functions that end a run: checkpoint_close() or checkpoint_finish().
+ */
+typedef int (*end_run_function)(struct checkpoint *checkpoint);
+
+/**
  * What came from the file of the wide run.
  */
 struct taken_parts {
@@ -76,7 +81,7 @@ struct taken_parts {
  * @return struct checkpoint*
  *   The open file, which the caller closes; NULL on failure.
  */
-struct checkpoint *test_run_start_short(void);
+struct checkpoint* test_run_start_short(void);
 
 /**
  * Go on with the short run, whatever the cells of its parts are.
@@ -84,7 +89,7 @@ struct checkpoint *test_run_start_short(void);
  * @return struct checkpoint*
  *   The open file, which the caller closes; NULL on failure.
  */
-struct checkpoint *test_run_resume_short(void);
+struct checkpoint* test_run_resume_short(void);
 
 /**
  * Start the wide run where there is no file.
@@ -92,7 +97,7 @@ struct checkpoint *test_run_resume_short(void);
  * @return struct checkpoint*
  *   The open file, which the caller closes; NULL on failure.
  */
-struct checkpoint *test_run_start_wide(void);
+struct checkpoint* test_run_start_wide(void);
 
 /**
  * Go on with the wide run. A part whose first cell is "refused" is refused.
@@ -103,10 +108,10 @@ struct checkpoint *test_run_start_wide(void);
  * @return struct checkpoint*
  *   The open file, which the caller closes; NULL on failure.
  */
-struct checkpoint *test_run_resume_wide(struct taken_parts *parts);
+struct checkpoint* test_run_resume_wide(struct taken_parts *parts);
 
 /**
- * Take a part, whatever its cells are: a checkpoint_taker.
+ * Take a part, whatever its cells are: a checkpoint_take_function.
  *
  * @param size_t part
  *   Not used.
@@ -128,6 +133,6 @@ int test_run_take_any(size_t part, const char *const *cells, size_t cell_count, 
  * @return const char*
  *   The cell, which stays.
  */
-const char *test_run_long_cell(void);
+const char* test_run_long_cell(void);
 
 #endif // TEST_RUN_H

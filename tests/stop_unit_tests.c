@@ -24,6 +24,11 @@
 #include "test_files.h"
 
 /**
+ * The room for the name of a check.
+ */
+#define NAME_SIZE 120
+
+/**
  * How many parts the runs have: one that is stopped after each number of them, and one
  * whose program is killed.
  */
@@ -64,7 +69,7 @@ static double calculate_part(size_t part) {
 }
 
 /**
- * Take the result of a part from its cell: a checkpoint_taker.
+ * Take the result of a part from its cell: a checkpoint_take_function.
  *
  * @param size_t part
  *   The part.
@@ -174,11 +179,12 @@ static int check_stopped_runs(const double *expected) {
   int failure_count = 0;
   for (size_t limit = 1; limit <= SHORT_COUNT; limit++) {
     double results[SHORT_COUNT] = {0.0};
-    char name[80];
-    (void)snprintf(name, sizeof(name), "a run that is stopped after every %zu parts", limit);
+    char name[NAME_SIZE];
+    (void)snprintf(name, sizeof(name), "a run that is stopped after every %zu parts", limit); // It fits.
     int wrong_count = run_in_steps(limit, results);
     failure_count += unit_test_identical(name, results, expected, SHORT_COUNT);
-    failure_count += test_files_report("checkpoint_finish()", wrong_count, NULL, "no part is calculated twice, and the file is gone");
+    (void)snprintf(name, sizeof(name), "with at most %zu parts at a time, none is calculated twice, and the file is gone", limit); // It fits.
+    failure_count += test_files_report("checkpoint_finish()", wrong_count, NULL, name);
   }
   return failure_count;
 }
@@ -195,8 +201,10 @@ static void run_until_killed(void) {
   // Another signal tells the parent of a failure.
   pid_t itself = getpid();
   (void)kill(itself, (finished_count == SIZE_MAX) ? SIGTERM : SIGKILL);
-  for (;;) {
-    (void)pause();
+  // pause() comes back after a signal that is handled, and always with -1.
+  int pause_status = -1;
+  while (pause_status == -1) {
+    pause_status = pause();
   }
 }
 

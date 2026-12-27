@@ -13,7 +13,7 @@
 /**
  * What another program does. It returns 0 when that worked.
  */
-typedef int (*other_program)(void);
+typedef int (*other_program_function)(void);
 
 /**
  * What happens with the calls of a test. A field that is 0 or NULL changes nothing.
@@ -30,9 +30,9 @@ struct call_plan {
   /**
    * What another program does just before that call.
    *
-   * @var other_program program.
+   * @var other_program_function program.
    */
-  other_program program;
+  other_program_function program;
 
   /**
    * The error of file_lock(), from that call on.
