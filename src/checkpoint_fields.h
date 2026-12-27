@@ -1,0 +1,67 @@
+/**
+ * @file checkpoint_fields.h
+ * @brief What the library knows about the open file of a run.
+ */
+
+#ifndef CHECKPOINT_FIELDS_H
+#define CHECKPOINT_FIELDS_H
+
+#include <stdio.h>
+#include "../include/checkpoint.h"
+
+/**
+ * The open file of a run.
+ */
+struct checkpoint {
+
+  /**
+   * The path of the file.
+   *
+   * @var char *path.
+   */
+  char *path;
+
+  /**
+   * The stream; NULL until the file is open.
+   *
+   * @var FILE *stream.
+   */
+  FILE *stream;
+
+  /**
+   * How many parts the run has.
+   *
+   * @var size_t part_count.
+   */
+  size_t part_count;
+
+  /**
+   * For each part, 1 when it is in the file.
+   *
+   * @var unsigned char *is_written.
+   */
+  unsigned char *is_written;
+
+  /**
+   * The most cells of a part.
+   *
+   * @var size_t max_cell_count.
+   */
+  size_t max_cell_count;
+
+  /**
+   * The room for a line: the number of the part, and then its cells.
+   *
+   * @var const char **line.
+   */
+  const char **line;
+
+  /**
+   * 1 when a part couldn't be written. A piece of it can be at the end of the file.
+   *
+   * @var int is_broken.
+   */
+  int is_broken;
+};
+
+#endif // CHECKPOINT_FIELDS_H
