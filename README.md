@@ -75,18 +75,21 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 | [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [3.1.2](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v3.1.2) or later | gives a new file its name when it is complete, and reads, opens, locks, closes and deletes it |
 | [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [2.0.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v2.0.0) or later | writes and reads the cells of a part |
 
+libcsv itself needs
+[libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) [2.0.1](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v2.0.1) or later.
+
 The tests also need libtest and libprng.
 
 ## Installation
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libcheckpoint/releases).
-Install the libraries above first. These commands then install version 1.1.1:
+Install the libraries above first. These commands then install version 2.0.0:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v1.1.1
+   VERSION=v2.0.0
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libcheckpoint/$VERSION/include/checkpoint.h -o /usr/local/include/checkpoint.h
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libcheckpoint/releases/download/$VERSION/libcheckpoint.so -o /usr/local/lib/libcheckpoint.so
    ```
