@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <allocator.h>
+#include <strutils.h>
 #include "messages.h"
 #include "run_values.h"
 
@@ -14,6 +14,11 @@
  * What stands between the name of a value and its text.
  */
 #define CHECKPOINT_SEPARATOR ": "
+
+/**
+ * The room for the first lines before they need more: enough for a few short values.
+ */
+#define CHECKPOINT_FIRST_CAPACITY 256
 
 /**
  * Tell why a value can't stand in the file.
@@ -76,37 +81,18 @@ const char *checkpoint_check_run(const struct checkpoint_run *run) {
   return check_values(run);
 }
 
-/**
- * Count the bytes of the lines at the top of a file.
- *
- * @param const struct checkpoint_run *run
- *   The run.
- *
- * @return size_t
- *   Their number, with the closing NUL.
- */
-static size_t measure_first_lines(const struct checkpoint_run *run) {
-  size_t size = 1;
-  for (size_t i = 0; i < run->value_count; i++) {
-    size += strlen(run->values[i].name) + strlen(CHECKPOINT_SEPARATOR) + strlen(run->values[i].text) + 1;
-  }
-  return size;
-}
-
 /** {@inheritdoc} */
 char *checkpoint_make_first_lines(const struct checkpoint_run *run) {
-  size_t size = measure_first_lines(run);
-  char *text = allocator_allocate(size, 1);
-  if (text == NULL) {
-    return NULL;
-  }
-  text[0] = '\0';
-  size_t length = 0;
+  struct st_buffer *buffer = st_buffer_create(CHECKPOINT_FIRST_CAPACITY);
   for (size_t i = 0; i < run->value_count; i++) {
-    // The room was counted for exactly these lines.
-    int line_length = snprintf(&text[length], size - length, "%s" CHECKPOINT_SEPARATOR "%s\n", run->values[i].name, run->values[i].text);
-    length += (size_t)line_length;
+    // The buffer remembers a piece for which the memory was missing, and gives no text then.
+    (void)st_buffer_append(buffer, run->values[i].name);
+    (void)st_buffer_append(buffer, CHECKPOINT_SEPARATOR);
+    (void)st_buffer_append(buffer, run->values[i].text);
+    (void)st_buffer_append(buffer, "\n");
   }
+  char *text = st_buffer_take_text(buffer);
+  st_buffer_destroy(buffer);
   return text;
 }
 
@@ -135,6 +121,26 @@ static const char *find_value_text(const struct checkpoint_value *value, const c
 }
 
 /**
+ * Copy what a message shows of a text. A text that is too long loses its end, and no letter is
+ * cut in the middle.
+ *
+ * @param char *shown_text
+ *   Receives the copy.
+ * @param size_t size
+ *   The room for it, with the closing NUL.
+ * @param const char *text
+ *   The text. It may go on behind its length.
+ * @param size_t length
+ *   Its length.
+ */
+static void copy_shown_text(char *shown_text, size_t size, const char *text, size_t length) {
+  size_t room = (length < size) ? length : size - 1;
+  size_t shown_length = st_text_start(text, room);
+  memcpy(shown_text, text, shown_length);
+  shown_text[shown_length] = '\0';
+}
+
+/**
  * Log that the file has another text for a value.
  *
  * @param const char *path
@@ -147,10 +153,35 @@ static const char *find_value_text(const struct checkpoint_value *value, const c
  *   The length of the text.
  */
 static void log_other_text(const char *path, const struct checkpoint_value *value, const char *text, size_t length) {
+  char name[CHECKPOINT_NAME_SIZE];
+  char file_text[CHECKPOINT_TEXT_SIZE];
+  char run_text[CHECKPOINT_TEXT_SIZE];
+  size_t name_length = strlen(value->name);
+  size_t run_length = strlen(value->text);
+  copy_shown_text(name, sizeof(name), value->name, name_length);
+  copy_shown_text(file_text, sizeof(file_text), text, length);
+  copy_shown_text(run_text, sizeof(run_text), value->text, run_length);
   char difference[CHECKPOINT_MESSAGE_SIZE];
-  int shown_length = (length < CHECKPOINT_TEXT_LENGTH) ? (int)length : CHECKPOINT_TEXT_LENGTH;
   // The room is enough for a name and two texts of the greatest length.
-  (void)snprintf(difference, sizeof(difference), "is from another run: its '%.*s' is '%.*s', and not '%.*s'.", CHECKPOINT_NAME_LENGTH, value->name, shown_length, text, CHECKPOINT_TEXT_LENGTH, value->text);
+  (void)snprintf(difference, sizeof(difference), "is from another run: its '%s' is '%s', and not '%s'.", name, file_text, run_text);
+  checkpoint_log_about_file(path, difference);
+}
+
+/**
+ * Log that the file has no line for a value where it should stand.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param const struct checkpoint_value *value
+ *   The value of the run.
+ */
+static void log_missing_value(const char *path, const struct checkpoint_value *value) {
+  char name[CHECKPOINT_NAME_SIZE];
+  size_t name_length = strlen(value->name);
+  copy_shown_text(name, sizeof(name), value->name, name_length);
+  char difference[CHECKPOINT_MESSAGE_SIZE];
+  // The room is enough for a name of the greatest length.
+  (void)snprintf(difference, sizeof(difference), "is from another run: it has no value '%s' at this place.", name);
   checkpoint_log_about_file(path, difference);
 }
 
@@ -170,10 +201,7 @@ static void log_other_text(const char *path, const struct checkpoint_value *valu
 static int compare_value(const struct checkpoint_value *value, const char *line, const char *path) {
   const char *text = find_value_text(value, line);
   if (text == NULL) {
-    char difference[CHECKPOINT_MESSAGE_SIZE];
-    // The room is enough for a name of the greatest length.
-    (void)snprintf(difference, sizeof(difference), "is from another run: it has no value '%.*s' at this place.", CHECKPOINT_NAME_LENGTH, value->name);
-    checkpoint_log_about_file(path, difference);
+    log_missing_value(path, value);
     return 1;
   }
 

@@ -80,7 +80,11 @@ static double calculate_part(size_t part) {
  */
 static int take_result(size_t part, const char *const *cells, size_t cell_count, void *context) {
   double *results = context;
-  return (cell_count == 1) ? st_parse_double(cells[0], &results[part]) : 1;
+  if (cell_count != 1) {
+    return 1;
+  }
+  enum st_number_status status = st_parse_double(cells[0], &results[part]);
+  return (status == ST_NUMBER_READ) ? 0 : 1;
 }
 
 /**
@@ -98,23 +102,19 @@ static int take_result(size_t part, const char *const *cells, size_t cell_count,
  *   stays otherwise. SIZE_MAX after a failure.
  */
 static size_t go_on(size_t part_count, size_t limit, double *results) {
-  static int is_finished[LONG_COUNT];
   const struct checkpoint_run run = {.path = TEST_PATH, .values = test_values, .value_count = 1, .part_count = part_count, .max_cell_count = 1};
   size_t finished_count = 0;
   enum checkpoint_status status = checkpoint_count(TEST_PATH, &finished_count);
   struct checkpoint *checkpoint = NULL;
-  for (size_t part = 0; part < part_count; part++) {
-    is_finished[part] = 0;
-  }
   if (status == CHECKPOINT_NONE) {
     checkpoint = checkpoint_create(&run);
   } else {
-    checkpoint = checkpoint_resume(&run, take_result, results, is_finished);
+    checkpoint = checkpoint_resume(&run, take_result, results);
   }
   int add_status = (checkpoint == NULL) ? 1 : 0;
   size_t added_count = 0;
-  for (size_t part = 0; (part < part_count) && (added_count < limit) && (add_status == 0); part++) {
-    if (is_finished[part] == 0) {
+  for (size_t part = 0; part < part_count && added_count < limit && add_status == 0; part++) {
+    if (!checkpoint_has_part(checkpoint, part)) {
       char number[NUMBER_SIZE];
       results[part] = calculate_part(part);
       (void)snprintf(number, sizeof(number), "%.17g", results[part]);
@@ -124,8 +124,8 @@ static size_t go_on(size_t part_count, size_t limit, double *results) {
     }
   }
   finished_count += added_count;
-  int close_status = checkpoint_close(checkpoint, finished_count == part_count);
-  return ((add_status == 0) && (close_status == 0)) ? finished_count : SIZE_MAX;
+  int close_status = (finished_count == part_count) ? checkpoint_finish(checkpoint) : checkpoint_close(checkpoint);
+  return (add_status == 0 && close_status == 0) ? finished_count : SIZE_MAX;
 }
 
 /**
@@ -145,14 +145,14 @@ static int check_stopped_runs(const double *expected) {
     size_t start_count = (SHORT_COUNT + limit - 1) / limit;
     size_t wrong_starts = 0;
     for (size_t i = 0; i < start_count; i++) {
-      wrong_starts += (finished_count != i * limit);
+      wrong_starts += finished_count != i * limit;
       finished_count = go_on(SHORT_COUNT, limit, results);
     }
     char name[80];
     (void)snprintf(name, sizeof(name), "a run that is stopped after every %zu parts", limit);
     failures += unit_test_identical(name, results, expected, SHORT_COUNT);
-    int wrong_count = (finished_count != SHORT_COUNT) || (wrong_starts > 0);
-    failures += test_files_report("checkpoint_close()", wrong_count, NULL, "no part is calculated twice, and the file is gone");
+    int wrong_count = finished_count != SHORT_COUNT || wrong_starts > 0;
+    failures += test_files_report("checkpoint_finish()", wrong_count, NULL, "no part is calculated twice, and the file is gone");
   }
   return failures;
 }
@@ -191,8 +191,8 @@ static int kill_run(long wait) {
   }
   int status = 0;
   pid_t ended = waitpid(child, &status, 0);
-  int is_killed = (WIFSIGNALED(status) != 0) && (WTERMSIG(status) == SIGKILL);
-  return ((ended == child) && (is_killed != 0)) ? 0 : 1;
+  int is_killed = WIFSIGNALED(status) != 0 && WTERMSIG(status) == SIGKILL;
+  return (ended == child && is_killed != 0) ? 0 : 1;
 }
 
 /**
@@ -208,7 +208,7 @@ static long measure_program(void) {
   int start_status = clock_gettime(CLOCK_MONOTONIC, &start);
   int run_status = kill_run(-1);
   int end_status = clock_gettime(CLOCK_MONOTONIC, &end);
-  if ((start_status != 0) || (run_status != 0) || (end_status != 0)) {
+  if (start_status != 0 || run_status != 0 || end_status != 0) {
     return 0;
   }
   return (long)(end.tv_sec - start.tv_sec) * SECOND + (end.tv_nsec - start.tv_nsec);
@@ -252,7 +252,7 @@ static int check_killed_runs(const double *expected) {
   double moments[KILL_COUNT];
   int moment_status = choose_moments(moments);
   long program_time = measure_program();
-  int wrong_count = (moment_status != 0) || (program_time == 0);
+  int wrong_count = moment_status != 0 || program_time == 0;
   size_t last_count = 0;
   size_t kills_with_parts = 0;
   int run_count = 1;
@@ -263,16 +263,16 @@ static int check_killed_runs(const double *expected) {
     enum checkpoint_status status = checkpoint_count(TEST_PATH, &count);
 
     // Without a file, the program had no time to begin, or it has ended the run.
-    wrong_count += (status == CHECKPOINT_FAILURE) || ((status == CHECKPOINT_STOPPED) && (count < last_count));
-    run_count += (status == CHECKPOINT_NONE) && (last_count > 0);
+    wrong_count += status == CHECKPOINT_FAILURE || (status == CHECKPOINT_STOPPED && count < last_count);
+    run_count += status == CHECKPOINT_NONE && last_count > 0;
     last_count = (status == CHECKPOINT_STOPPED) ? count : 0;
-    kills_with_parts += (last_count > 0);
+    kills_with_parts += last_count > 0;
   }
   size_t finished_count = go_on(LONG_COUNT, LONG_COUNT, results);
   printf("The program was killed %d times in %d runs, %zu times with finished parts in the file.\n", KILL_COUNT, run_count, kills_with_parts);
-  int failures = unit_test_report("checkpoint_resume()", (wrong_count == 0) && (kills_with_parts > KILL_COUNT / 4), "a program that is killed at random moments loses no part");
+  int failures = unit_test_report("checkpoint_resume()", wrong_count == 0 && kills_with_parts > KILL_COUNT / 4, "a program that is killed at random moments loses no part");
   failures += unit_test_identical("the results after all kills", results, expected, LONG_COUNT);
-  return failures + test_files_report("checkpoint_close()", finished_count != LONG_COUNT, NULL, "the killed run is complete, and its file is gone");
+  return failures + test_files_report("checkpoint_finish()", finished_count != LONG_COUNT, NULL, "the killed run is complete, and its file is gone");
 }
 
 /** {@inheritdoc} */

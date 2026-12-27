@@ -19,25 +19,30 @@
  * What the file promises:
  * - Only a line end says that a part is complete. What stands behind the last one was
  *   cut off by a stop, and is left out, also when it could be read.
- * - The end of the program, however it comes, loses no part that checkpoint_add() has
- *   taken. A power failure can lose what the system hasn't written to the disk yet,
- *   which is mostly the last half minute. The zero bytes that it can leave at the end of
- *   the file belong to what was cut off.
+ * - The end of the program, however it comes, loses no part for which checkpoint_add() has
+ *   returned 0. A power failure can lose the parts that the system hasn't written to the disk
+ *   yet, which are mostly those of the last half minute. The zero bytes that it can leave at
+ *   the end of the file belong to what was cut off.
  * - A run that goes on uses the same file. It takes away what was cut off, and writes
  *   nothing before its next part. So a second stop loses no more than the first one, and a
  *   full disk doesn't keep a run from going on.
  * - A file of another run is refused, and stays as it was.
- * - Only one program has the file at a time. checkpoint_create() and checkpoint_resume()
- *   refuse it while it is open, also for a second start in the same program. That ends with
- *   checkpoint_close(), and when the program ends or is killed.
+ * - Only one program has the file at a time. checkpoint_create(), checkpoint_overwrite() and
+ *   checkpoint_resume() refuse it while it is open, also for a second start in the same
+ *   program. That ends with checkpoint_close() or checkpoint_finish(), and when the program
+ *   ends or is killed.
+ *
+ * A part is given when it was in the file, or was given to checkpoint_add(). So a part counts
+ * as given also when its line couldn't be written: the caller has it, and only the file
+ * misses it. checkpoint_has_part() and checkpoint_finish() go by this rule.
  *
  * What stays with the caller:
  * - What a part is, and what its cells mean. A number comes back with the same bits when
  *   it is written with 17 digits, "%.17g", or with "%a".
  * - The threads. One at a time may call a function with the same checkpoint.
- * - A file system without locks, such as some network drives. Two programs with the same
- *   file aren't noticed there, and write over each other's parts, so that the file is mostly
- *   refused later.
+ * - A file system without locks, such as some network drives. The run goes on there, and a
+ *   warning says so to liblogger. Two programs with the same file aren't noticed, and write
+ *   over each other's parts, so that the file is mostly refused later.
  * - A child that fork() makes while the file is open. It has the file too, so nobody else
  *   gets it before both have closed it or ended.
  * - What the program says to its user. The library prints nothing. A function that
@@ -83,8 +88,9 @@ struct checkpoint_value {
 struct checkpoint_run {
 
   /**
-   * The path of the file. Its folder has to be there. The file of a new run has ".new"
-   * behind this path until its first lines are complete.
+   * The path of the file. Its folder has to be there. The file of a new run has
+   * ".unfinished" behind this path until its first lines are complete. What a stop leaves
+   * there is used again by the next new run.
    *
    * @var const char *path.
    */
@@ -138,7 +144,7 @@ enum checkpoint_status {
   CHECKPOINT_STOPPED,
 
   /**
-   * No answer: there may be a file, but it can't be read.
+   * No answer: there may be a file, but it can't be read and written.
    */
   CHECKPOINT_FAILURE
 };
@@ -167,41 +173,63 @@ struct checkpoint;
 typedef int (*checkpoint_taker)(size_t part, const char *const *cells, size_t cell_count, void *context);
 
 /**
- * Tell whether a run was stopped, and how many parts its file has. So a program doesn't
- * write over the work of hours by mistake.
+ * Tell whether a run was stopped, and how many parts its file has. So a program knows
+ * whether to begin a run or to go on with one.
  *
  * It doesn't ask which run it was: checkpoint_resume() compares the values. Nor does it
  * ask whether a program has the file open. Every file that is there counts as one of a run.
+ * It opens the file to read and to write, as checkpoint_resume() does, and changes nothing.
  *
  * @param const char *path
  *   The path of the file.
  * @param size_t *part_count_out
- *   Receives the number of parts that are complete in the file, for CHECKPOINT_STOPPED
- *   only. It can be 0.
+ *   Receives the number of parts that are complete in the file, and 0 when the answer isn't
+ *   CHECKPOINT_STOPPED. A program that was killed can leave a file with 0 parts too.
  *
  * @return enum checkpoint_status
  *   CHECKPOINT_NONE when there is no file, and CHECKPOINT_STOPPED when there is one.
- *   CHECKPOINT_FAILURE when a pointer is NULL, the file can't be read, anything stands
- *   behind a zero byte in it, or the memory is missing.
+ *   CHECKPOINT_FAILURE when a pointer is NULL, the file can't be read and written, it is a
+ *   pipe or a folder, anything stands behind a zero byte in it, or the memory is missing.
  */
 enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out);
 
 /**
- * Start the file of a new run. A file that is there is replaced: ask checkpoint_count()
- * before.
+ * Start the file of a new run. A file that is there is refused, and stays as it was:
+ * checkpoint_resume() goes on with it, and checkpoint_overwrite() replaces it.
  *
- * The file gets its name when its first lines are complete. So a stop at any moment
- * leaves the earlier file, or a new one that can be read.
+ * The file gets its name when its first lines are on the disk. So a stop at any moment, also
+ * a power failure, leaves no file, or one that can be read. A symbolic link that leads to no
+ * file is replaced.
  *
  * @param const struct checkpoint_run *run
  *   The run. It isn't needed any more after the call.
  *
  * @return struct checkpoint*
- *   The open file, which checkpoint_close() closes. NULL when the run is refused, another
- *   program has the file, the file or an earlier one can't be written, or the memory is
- *   missing. An earlier file is then as it was.
+ *   The open file, which checkpoint_close() or checkpoint_finish() closes. NULL when the run
+ *   is refused, there is a file already, another program has it, it can't be written, or the
+ *   memory is missing.
  */
 struct checkpoint *checkpoint_create(const struct checkpoint_run *run);
+
+/**
+ * Start the file of a new run, and replace the one that is there. Its parts are lost then.
+ * Without an earlier file, it does what checkpoint_create() does.
+ *
+ * The earlier file stays as it is until the new one gets its name, with its first lines on the
+ * disk. So a stop at any moment, also a power failure, leaves one of the two. The new file has
+ * the permissions of the earlier one.
+ *
+ * A symbolic link at the path is replaced, and the file behind it stays as it was.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run. It isn't needed any more after the call.
+ *
+ * @return struct checkpoint*
+ *   The open file, which checkpoint_close() or checkpoint_finish() closes. NULL when the run
+ *   is refused, another program has the file, the file or an earlier one can't be written, or
+ *   the memory is missing. An earlier file is then as it was.
+ */
+struct checkpoint *checkpoint_overwrite(const struct checkpoint_run *run);
 
 /**
  * Go on with the file of a run that was stopped.
@@ -218,23 +246,37 @@ struct checkpoint *checkpoint_create(const struct checkpoint_run *run);
  *   later, it has had some of them.
  * @param void *context
  *   Handed to it as it is.
- * @param int *is_finished
- *   Receives 1 for each part that is in the file, and 0 for every other: part_count
- *   numbers. After a failure, all of them are 0, unless the run itself was refused.
  *
  * @return struct checkpoint*
- *   The open file, which checkpoint_close() closes. NULL when an argument, the run or
- *   the file is refused, another program has the file, it can't be read or written, or the
- *   memory is missing. The file then still has every complete line.
+ *   The open file, which checkpoint_close() or checkpoint_finish() closes, and
+ *   checkpoint_has_part() says which parts it has. NULL when an argument, the run or the file
+ *   is refused, another program has the file, it can't be read or written, or the memory is
+ *   missing. The file then still has every complete line.
  */
-struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context, int *is_finished);
+struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoint_taker taker, void *context);
+
+/**
+ * Tell whether a part is given: it was in the file, or was given to checkpoint_add(). The
+ * others still have to be calculated, in a new run as in one that goes on.
+ *
+ * @param const struct checkpoint *checkpoint
+ *   The open file.
+ * @param size_t part
+ *   The part's number, below the run's part_count.
+ *
+ * @return int
+ *   1 when it is given, also when its line couldn't be written, and 0 when it isn't. Also 0,
+ *   with the reason logged, when the file is NULL or the run doesn't have the part.
+ */
+int checkpoint_has_part(const struct checkpoint *checkpoint, size_t part);
 
 /**
  * Add a finished part, and hand it to the system at once.
  *
  * After a part that couldn't be written, as on a full disk, no other one is: it would
- * stand behind a piece of a line. The parts from before stay in the file. The reason is
- * logged once.
+ * stand behind a piece of a line. The parts from before stay in the file, and the reason is
+ * logged once. The run can still be calculated to its end: each part counts as given, and
+ * checkpoint_finish() takes it.
  *
  * @param struct checkpoint *checkpoint
  *   The open file.
@@ -248,24 +290,39 @@ struct checkpoint *checkpoint_resume(const struct checkpoint_run *run, checkpoin
  *
  * @return int
  *   0 when the part is in the file. 1 when it can't be written, or when it is refused:
- *   a pointer is NULL, the run doesn't have the part, the file has it already, or its
- *   cells are too many or have a line break. A refused part changes nothing.
+ *   a pointer is NULL, the run doesn't have the part, it is given already, or its cells are
+ *   too many or have a line break. A refused part changes nothing, and can be given again
+ *   once it is right.
  */
 int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count);
 
 /**
- * Close the file. That of a complete run is deleted, and any other one stays, so that
- * the run can go on.
+ * Close the file and keep it, so that the run can go on. A file without a part is deleted:
+ * there is nothing to go on with.
  *
  * @param struct checkpoint *checkpoint
  *   The open file, which is freed in every case. NULL does nothing.
- * @param int is_complete
- *   Not 0 when the results of the whole run are safe somewhere else.
  *
  * @return int
- *   0 on success. 1 when the file of a complete run can't be deleted, or when a file that
- *   stays may have lost a part.
+ *   0 on success, also for NULL. 1 when the file misses a part that was given, or may miss
+ *   one, or when a file without a part can't be deleted.
  */
-int checkpoint_close(struct checkpoint *checkpoint, int is_complete);
+int checkpoint_close(struct checkpoint *checkpoint);
+
+/**
+ * Close the file of a complete run, and delete it. Call it when the results of the whole run
+ * are safe somewhere else.
+ *
+ * A run with a part that isn't given, see checkpoint_has_part(), isn't complete. Its file is
+ * closed as checkpoint_close() does it, and the reason that is logged says how many parts are
+ * missing.
+ *
+ * @param struct checkpoint *checkpoint
+ *   The open file, which is freed in every case, also when parts are missing.
+ *
+ * @return int
+ *   0 when the file is gone. 1 when it is NULL, parts are missing, or it can't be deleted.
+ */
+int checkpoint_finish(struct checkpoint *checkpoint);
 
 #endif // CHECKPOINT_H

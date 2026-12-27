@@ -1,9 +1,9 @@
 # The libraries this one needs, in dependency order: name, tag, and public or private.
-liballocator v1.4.0 public
-libstatemachine v1.0.0 public
-libstr v4.2.0 public
-liblogger v1.0.0 public
-libfile v2.4.0 public
-libcsv v1.1.0 public
-libprng v2.1.0 public tests
-libtest v1.5.0 public tests
+liballocator v2.3.0 public
+libstatemachine v2.0.0 public
+libstr v5.1.0 public
+liblogger v2.0.0 public
+libfile v3.1.1 public
+libcsv v2.0.0 public
+libprng v3.0.0 public tests
+libtest v2.0.0 public tests

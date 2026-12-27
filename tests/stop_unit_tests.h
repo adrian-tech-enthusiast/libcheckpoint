@@ -1,8 +1,13 @@
+/**
+ * @file stop_unit_tests.h
+ * @brief Tests whole runs that are stopped or killed.
+ */
+
 #ifndef STOP_UNIT_TESTS_H
 #define STOP_UNIT_TESTS_H
 
 /**
- * Runs the tests of whole runs: one that is stopped after each number of parts, and one
+ * Run the tests of whole runs: one that is stopped after each number of parts, and one
  * whose program is killed at random moments, some hundred times. Both end with the same
  * bits as a run without a stop.
  *
