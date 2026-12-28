@@ -26,7 +26,7 @@ int kept_messages_start(void) {
 /** {@inheritdoc} */
 int kept_messages_are(const char *expected) {
   const char *kept_text = logger_recorder_take(&recorder);
-  int is_same = strcmp(kept_text, expected) == 0;
+  int is_same = (strcmp(kept_text, expected) == 0);
   if (is_same == 0) {
     printf("These messages came:\n%sThese were expected:\n%s", kept_text, expected);
   }
@@ -52,7 +52,7 @@ int kept_messages_are_one_of(const char *const *reasons, size_t reason_count) {
   for (size_t i = 0; i < reason_count && is_known == 0; i++) {
     char expected[LIST_SIZE];
     (void)snprintf(expected, sizeof(expected), MESSAGE_START "%s\n", reasons[i]); // Each reason is shorter.
-    is_known = strcmp(kept_text, expected) == 0;
+    is_known = (strcmp(kept_text, expected) == 0);
   }
   if (is_known == 0) {
     printf("One message was expected, with a reason of the list. These came:\n%s", kept_text);

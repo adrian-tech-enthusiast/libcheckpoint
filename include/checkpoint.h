@@ -149,7 +149,7 @@ enum checkpoint_status {
   /**
    * No answer: there may be a file, but it can't be read and written.
    */
-  CHECKPOINT_FAILURE
+  CHECKPOINT_FAILURE,
 };
 
 /**

@@ -62,6 +62,7 @@ static int lock_file(FILE *stream, const char *path) {
   if (file_lock(stream) == 0) {
     return check_locked_file(stream, path);
   }
+
   // Nobody is warned here, because an earlier file can also be one that is replaced or refused.
   // When a run gets the file, warn_without_lock() asks for the lock once more.
   if (errno == ENOLCK) {
@@ -78,6 +79,7 @@ static int lock_file(FILE *stream, const char *path) {
 /** {@inheritdoc} */
 int checkpoint_internal_open_file(const char *path, FILE **stream_out) {
   *stream_out = NULL;
+
   // To read and to write: a run can only go on with such a file. A pipe opens at once then,
   // and doesn't wait for a program at its other end.
   FILE *stream = file_update(path);
@@ -88,6 +90,7 @@ int checkpoint_internal_open_file(const char *path, FILE **stream_out) {
     checkpoint_internal_log_system_error("open", path, errno);
     return 1;
   }
+
   // A pipe has no place to go to. Reading it would never end, because this stream could
   // still write into it.
   if (fseek(stream, 0, SEEK_SET) != 0) {
@@ -202,6 +205,7 @@ static struct file_draft* start_beside_earlier_file(const char *path, FILE **ear
 static FILE* write_and_name(struct file_draft *draft, const char *path, const char *text) {
   FILE *draft_stream = file_draft_stream(draft);
   (void)fputs(text, draft_stream); // The draft looks at every write before it gives the name.
+
   // With the name, the lines are on the disk: a power failure leaves no empty file.
   FILE *stream = file_draft_finish_open(draft, FILE_SYNCED);
   if (stream == NULL) {
@@ -222,7 +226,7 @@ FILE* checkpoint_internal_create_file(const char *path, const char *text) {
   if (earlier_stream != NULL) {
     checkpoint_internal_log_about_file(path, "is there already. checkpoint_resume() goes on with it, and checkpoint_overwrite() replaces it.");
     (void)file_close(earlier_stream); // Nothing was written.
-    (void)file_draft_abandon(draft);  // The next start uses what stays.
+    (void)file_draft_abandon(draft); // The next start uses what stays.
     return NULL;
   }
   return write_and_name(draft, path, text);
@@ -236,6 +240,7 @@ FILE* checkpoint_internal_overwrite_file(const char *path, const char *text) {
     return NULL;
   }
   FILE *stream = write_and_name(draft, path, text);
+
   // It was locked until now, so that no program goes on with a file that is about to go.
   if (earlier_stream != NULL) {
     (void)file_close(earlier_stream); // Nothing was written.

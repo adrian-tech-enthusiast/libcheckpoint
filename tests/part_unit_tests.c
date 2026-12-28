@@ -104,9 +104,9 @@ static int check_taken_cells(void) {
   struct taken_parts parts = {.count = 0};
   int wrong_count = test_files_write(CELL_CASES_TEXT);
   struct checkpoint *checkpoint = test_run_resume_wide(&parts);
-  wrong_count += parts.count != WIDE_PART_COUNT;
+  wrong_count += (parts.count != WIDE_PART_COUNT);
   for (size_t part = 0; part < WIDE_PART_COUNT; part++) {
-    wrong_count += strcmp(parts.cells[part], cell_cases[part].kept_cells) != 0;
+    wrong_count += (strcmp(parts.cells[part], cell_cases[part].kept_cells) != 0);
     wrong_count += !checkpoint_has_part(checkpoint, part);
   }
   wrong_count += checkpoint_close(checkpoint);
@@ -192,7 +192,7 @@ static int add_refused_parts(struct checkpoint *checkpoint) {
   int wrong_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     wrong_count += kept_messages_start();
-    wrong_count += checkpoint_add(checkpoint, cases[i].part, cases[i].cells, cases[i].cell_count) != 1;
+    wrong_count += (checkpoint_add(checkpoint, cases[i].part, cases[i].cells, cases[i].cell_count) != 1);
     wrong_count += !kept_messages_are_reasons(&cases[i].reason, 1);
   }
   return wrong_count;
@@ -213,7 +213,7 @@ static int check_refused_parts(void) {
 
   // A part that was added by this program is given too.
   wrong_count = checkpoint_add(checkpoint, 1, good_cells, WIDE_CELL_LIMIT);
-  wrong_count += checkpoint_add(checkpoint, 1, good_cells, WIDE_CELL_LIMIT) != 1;
+  wrong_count += (checkpoint_add(checkpoint, 1, good_cells, WIDE_CELL_LIMIT) != 1);
   wrong_count += checkpoint_close(checkpoint);
   return failure_count + test_files_report("checkpoint_add()", wrong_count, WIDE_LINES "3,1\n1,1,2\n", "a part after a refused one, but only once");
 }
@@ -234,8 +234,8 @@ static int check_refused_parts(void) {
 static int check_count(const char *text, size_t expected_count, const char *name) {
   size_t count = 99;
   int wrong_count = test_files_write(text);
-  wrong_count += checkpoint_count(TEST_PATH, &count) != CHECKPOINT_STOPPED;
-  wrong_count += count != expected_count;
+  wrong_count += (checkpoint_count(TEST_PATH, &count) != CHECKPOINT_STOPPED);
+  wrong_count += (count != expected_count);
   return test_files_report("checkpoint_count()", wrong_count, text, name);
 }
 

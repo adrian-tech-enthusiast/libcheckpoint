@@ -38,9 +38,9 @@
 static int refuse_file(enum checkpoint_status expected_status) {
   struct taken_parts parts = {.count = 0};
   size_t count = 99;
-  int wrong_count = checkpoint_count(TEST_PATH, &count) != expected_status;
-  wrong_count += count != 0;
-  wrong_count += test_run_resume_wide(&parts) != NULL;
+  int wrong_count = (checkpoint_count(TEST_PATH, &count) != expected_status);
+  wrong_count += (count != 0);
+  wrong_count += (test_run_resume_wide(&parts) != NULL);
   return wrong_count + (parts.count != 0);
 }
 
@@ -116,9 +116,9 @@ static int check_folder_at_the_path(void) {
   int wrong_count = mkdir(TEST_PATH, 0777);
   wrong_count += kept_messages_start();
   wrong_count += refuse_file(CHECKPOINT_FAILURE);
-  wrong_count += checkpoint_create(&wide_run) != NULL;
+  wrong_count += (checkpoint_create(&wide_run) != NULL);
   wrong_count += !kept_messages_are_reasons(reasons, 3);
-  wrong_count += rmdir(TEST_PATH) != 0;
+  wrong_count += (rmdir(TEST_PATH) != 0);
   return test_files_report("three functions", wrong_count, NULL, "a folder in the place of the file, and nothing is left");
 }
 
@@ -130,6 +130,7 @@ static int check_folder_at_the_path(void) {
  */
 static int check_unwritable_file(void) {
   static const char message[] = MESSAGE_START "cannot open '" TEST_PATH "': Permission denied.\n";
+
   // The administrator may write everywhere.
   uid_t user = geteuid();
   if (user == 0) {
@@ -138,13 +139,13 @@ static int check_unwritable_file(void) {
   char expected[MESSAGES_SIZE];
   (void)snprintf(expected, sizeof(expected), "%s%s%s%s", message, message, message, message);
   int wrong_count = test_files_write(WIDE_LINES THREE_PARTS);
-  wrong_count += chmod(TEST_PATH, S_IRUSR) != 0;
+  wrong_count += (chmod(TEST_PATH, S_IRUSR) != 0);
   wrong_count += kept_messages_start();
   wrong_count += refuse_file(CHECKPOINT_FAILURE);
-  wrong_count += checkpoint_create(&wide_run) != NULL;
-  wrong_count += checkpoint_overwrite(&wide_run) != NULL;
+  wrong_count += (checkpoint_create(&wide_run) != NULL);
+  wrong_count += (checkpoint_overwrite(&wide_run) != NULL);
   wrong_count += !kept_messages_are(expected);
-  wrong_count += chmod(TEST_PATH, S_IRUSR | S_IWUSR) != 0;
+  wrong_count += (chmod(TEST_PATH, S_IRUSR | S_IWUSR) != 0);
   return test_files_report("four functions", wrong_count, WIDE_LINES THREE_PARTS, "a file that may not be written");
 }
 

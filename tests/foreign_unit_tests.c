@@ -86,7 +86,7 @@ static int check_file_table(const char *message_start, const struct refused_file
     (void)snprintf(expected, sizeof(expected), "%s%s.\n", message_start, cases[i].reason);
     int wrong_count = test_files_write(cases[i].text);
     wrong_count += kept_messages_start();
-    wrong_count += test_run_resume_wide(&parts) != NULL;
+    wrong_count += (test_run_resume_wide(&parts) != NULL);
     wrong_count += !kept_messages_are(expected);
     failure_count += test_files_report("checkpoint_resume()", wrong_count, cases[i].text, cases[i].name);
   }
@@ -172,7 +172,7 @@ static int refuse_other_value(struct checkpoint_value value, const char *file_te
   run.value_count = 1;
   int wrong_count = test_files_write(file_text);
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_resume(&run, test_run_take_any, NULL) != NULL;
+  wrong_count += (checkpoint_resume(&run, test_run_take_any, NULL) != NULL);
   return wrong_count + !kept_messages_are(expected_message);
 }
 

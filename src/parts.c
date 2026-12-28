@@ -81,6 +81,7 @@ static const char* check_cells(const char *const *cells, size_t cell_count) {
     if (cells[i] == NULL) {
       return "a cell of a part is missing.";
     }
+
     // Only a line end says that a part is complete.
     if (strchr(cells[i], '\n') != NULL) {
       return "a cell of a part has a line break.";
@@ -165,6 +166,7 @@ static struct csv_record* read_cells(const struct part_line *line) {
   if (record != NULL) {
     return record;
   }
+
   // Missing memory comes without a line.
   const char *reason_after_line = st_text_after(reason, CHECKPOINT_CSV_LINE);
   const char *shown_reason = (reason_after_line != NULL) ? reason_after_line : reason;

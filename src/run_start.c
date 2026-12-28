@@ -209,6 +209,7 @@ enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out
     checkpoint_internal_log_reason("checkpoint_count() needs a path and a place for its answer.");
     return CHECKPOINT_FAILURE;
   }
+
   // Opened as a run opens it that goes on: whoever can't do that learns it now.
   FILE *stream = NULL;
   if (checkpoint_internal_open_file(path, &stream) != 0) {

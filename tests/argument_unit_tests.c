@@ -39,9 +39,9 @@ static int check_refused_run(const struct checkpoint_run *run, const char *reaso
   const char *const reasons[] = {reason, reason, reason};
   int wrong_count = test_files_write(WIDE_LINES THREE_PARTS);
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_create(run) != NULL;
-  wrong_count += checkpoint_overwrite(run) != NULL;
-  wrong_count += checkpoint_resume(run, test_run_take_any, NULL) != NULL;
+  wrong_count += (checkpoint_create(run) != NULL);
+  wrong_count += (checkpoint_overwrite(run) != NULL);
+  wrong_count += (checkpoint_resume(run, test_run_take_any, NULL) != NULL);
   wrong_count += !kept_messages_are_reasons(reasons, 3);
   return test_files_report("three functions", wrong_count, WIDE_LINES THREE_PARTS, name);
 }
@@ -81,6 +81,7 @@ struct refused_run {
  */
 static int check_refused_runs(void) {
   const struct checkpoint_value *values = wide_run.values;
+
   // The name of the check. The path, the values, their number, the parts, and the most cells of one.
   const struct refused_run cases[] = {
     {"no path", {NULL, values, 2, 5, 2}, NO_RUN},
@@ -167,15 +168,15 @@ static int check_refused_values(void) {
  */
 static int check_missing_objects(void) {
   static const char *const reasons[] = {
-    NO_RUN, NO_RUN, NO_RUN, "checkpoint_add() needs an open file.", "checkpoint_has_part() needs an open file.", "checkpoint_finish() needs an open file."
+    NO_RUN, NO_RUN, NO_RUN, "checkpoint_add() needs an open file.", "checkpoint_has_part() needs an open file.", "checkpoint_finish() needs an open file.",
   };
   int wrong_count = kept_messages_start();
-  wrong_count += checkpoint_create(NULL) != NULL;
-  wrong_count += checkpoint_overwrite(NULL) != NULL;
-  wrong_count += checkpoint_resume(NULL, test_run_take_any, NULL) != NULL;
-  wrong_count += checkpoint_add(NULL, 0, NULL, 0) != 1;
+  wrong_count += (checkpoint_create(NULL) != NULL);
+  wrong_count += (checkpoint_overwrite(NULL) != NULL);
+  wrong_count += (checkpoint_resume(NULL, test_run_take_any, NULL) != NULL);
+  wrong_count += (checkpoint_add(NULL, 0, NULL, 0) != 1);
   wrong_count += checkpoint_has_part(NULL, 0);
-  wrong_count += checkpoint_finish(NULL) != 1;
+  wrong_count += (checkpoint_finish(NULL) != 1);
   wrong_count += checkpoint_close(NULL); // It says nothing: there is nothing to close.
   wrong_count += !kept_messages_are_reasons(reasons, sizeof(reasons) / sizeof(reasons[0]));
   return unit_test_report("every function", wrong_count == 0, "no run and no open file");
@@ -193,9 +194,9 @@ static int check_missing_pointers(void) {
   size_t count = 99;
   int wrong_count = test_files_write(WIDE_LINES THREE_PARTS);
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_resume(&wide_run, NULL, NULL) != NULL;
+  wrong_count += (checkpoint_resume(&wide_run, NULL, NULL) != NULL);
   wrong_count += checkpoint_count(NULL, &count) != CHECKPOINT_FAILURE || count != 0;
-  wrong_count += checkpoint_count(TEST_PATH, NULL) != CHECKPOINT_FAILURE;
+  wrong_count += (checkpoint_count(TEST_PATH, NULL) != CHECKPOINT_FAILURE);
   wrong_count += !kept_messages_are_reasons(reasons, sizeof(reasons) / sizeof(reasons[0]));
   return test_files_report("two functions", wrong_count, WIDE_LINES THREE_PARTS, "no path, no place for the answer, and no function for the parts");
 }

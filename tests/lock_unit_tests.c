@@ -76,9 +76,9 @@ static struct checkpoint* overwrite_run(void) {
  */
 static int refuse_all(void) {
   int wrong_count = kept_messages_start();
-  wrong_count += create_run() != NULL;
-  wrong_count += overwrite_run() != NULL;
-  wrong_count += test_run_resume_short() != NULL;
+  wrong_count += (create_run() != NULL);
+  wrong_count += (overwrite_run() != NULL);
+  wrong_count += (test_run_resume_short() != NULL);
   wrong_count += !kept_messages_are(IN_USE_MESSAGE IN_USE_MESSAGE IN_USE_MESSAGE);
   return wrong_count;
 }
@@ -99,7 +99,7 @@ static int write_files(const char *new_text, const char *text) {
   test_files_clear();
   if (new_text != NULL) {
     wrong_count += test_files_write(new_text);
-    wrong_count += rename(TEST_PATH, TEST_NEW_PATH) != 0;
+    wrong_count += (rename(TEST_PATH, TEST_NEW_PATH) != 0);
   }
   if (text != NULL) {
     wrong_count += test_files_write(text);
@@ -202,11 +202,11 @@ static int check_second_start(const struct first_start *first) {
   wrong_count += checkpoint_close(checkpoint);
 
   struct checkpoint *next_checkpoint = test_run_resume_short();
-  wrong_count += next_checkpoint == NULL;
+  wrong_count += (next_checkpoint == NULL);
   wrong_count += !test_files_are(first->later_text);
   wrong_count += complete_run(next_checkpoint);
   struct call_report report = planned_calls_stop();
-  wrong_count += report.unlocked_count != 0;
+  wrong_count += (report.unlocked_count != 0);
   return test_files_report("the second start", wrong_count, NULL, first->name);
 }
 
@@ -248,6 +248,7 @@ static void hold_file(int descriptor) {
   if (written_length != 1) {
     (void)kill(itself, SIGKILL);
   }
+
   // pause() comes back after a signal that is handled, and always with -1.
   int pause_status = -1;
   while (pause_status == -1) {
@@ -315,7 +316,7 @@ static int check_other_program(void) {
   int failure_count = test_files_report("three functions", wrong_count, STOPPED_TEXT, "another program has the file");
   wrong_count = kill_other_program(child);
   struct checkpoint *checkpoint = test_run_resume_short();
-  wrong_count += checkpoint == NULL;
+  wrong_count += (checkpoint == NULL);
   wrong_count += checkpoint_close(checkpoint);
   return failure_count + test_files_report("checkpoint_resume()", wrong_count, STOPPED_TEXT, "the other program was killed");
 }
@@ -334,13 +335,14 @@ static int check_unfinished_file_in_use(void) {
   }
   wrong_count += planned_calls_lock_for_other(stream);
   wrong_count += kept_messages_start();
-  wrong_count += create_run() != NULL;
-  wrong_count += overwrite_run() != NULL;
+  wrong_count += (create_run() != NULL);
+  wrong_count += (overwrite_run() != NULL);
   wrong_count += !kept_messages_are(IN_USE_MESSAGE IN_USE_MESSAGE);
   wrong_count += !test_files_hold(TEST_PATH, STOPPED_TEXT);
+
   // Under the run's own name, it can be compared.
-  wrong_count += rename(TEST_NEW_PATH, TEST_PATH) != 0;
-  wrong_count += fclose(stream) != 0;
+  wrong_count += (rename(TEST_NEW_PATH, TEST_PATH) != 0);
+  wrong_count += (fclose(stream) != 0);
   return test_files_report("two functions", wrong_count, OTHER_TEXT, "another program writes its first lines");
 }
 
@@ -353,7 +355,7 @@ static int check_unfinished_file_in_use(void) {
 static int check_unfinished_file_of_a_stop(void) {
   int wrong_count = write_files(OTHER_TEXT, NULL);
   struct checkpoint *checkpoint = create_run();
-  wrong_count += checkpoint == NULL;
+  wrong_count += (checkpoint == NULL);
   int failure_count = test_files_report("checkpoint_create()", wrong_count, SHORT_LINE, "a stop has left longer first lines");
   int close_status = checkpoint_close(checkpoint);
   return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file that took the place of longer first lines");
@@ -388,7 +390,7 @@ static int start_run(void) {
  *   How many things were wrong.
  */
 static int link_other_drive(void) {
-  int wrong_count = unlink(TEST_PATH) != 0;
+  int wrong_count = (unlink(TEST_PATH) != 0);
   return wrong_count + (symlink("/dev/null", TEST_PATH) != 0);
 }
 
@@ -421,7 +423,7 @@ static int check_late_part(void) {
   planned_calls_start((struct call_plan){.lock_number = 1, .program = add_late_part});
   struct checkpoint *checkpoint = test_run_resume_short();
   struct call_report report = planned_calls_stop();
-  wrong_count += report.lock_count == 0;
+  wrong_count += (report.lock_count == 0);
   wrong_count += report.wrong_count;
   wrong_count += checkpoint_add(checkpoint, 0, cells, 1);
   wrong_count += checkpoint_close(checkpoint);
@@ -483,12 +485,12 @@ static int check_late_lock(const struct lock_case *late) {
   int wrong_count = write_files(NULL, STOPPED_TEXT);
   planned_calls_start(late->plan);
   wrong_count += kept_messages_start();
-  wrong_count += late->open_run() != NULL;
+  wrong_count += (late->open_run() != NULL);
   wrong_count += !kept_messages_are(late->message);
   struct call_report report = planned_calls_stop();
-  wrong_count += report.lock_count != 1;
+  wrong_count += (report.lock_count != 1);
   wrong_count += report.wrong_count;
-  wrong_count += report.unlocked_count != 0;
+  wrong_count += (report.unlocked_count != 0);
   return test_files_report("a lock that comes too late", wrong_count, late->expected_text, late->name);
 }
 

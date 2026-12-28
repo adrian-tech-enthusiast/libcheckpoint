@@ -68,6 +68,7 @@ int test_files_fill_disk(struct full_disk *disk, const char *path) {
   if (disk->descriptor < 0) {
     return 1;
   }
+
   // /dev/full takes nothing: each write ends as on a full disk.
   int full_descriptor = open("/dev/full", O_WRONLY);
   if (full_descriptor < 0) {
@@ -87,7 +88,7 @@ void test_files_empty_disk(const struct full_disk *disk) {
     return;
   }
   (void)dup2(disk->kept_descriptor, disk->descriptor); // The test notices when it didn't work.
-  (void)close(disk->kept_descriptor);                  // The first one is still open.
+  (void)close(disk->kept_descriptor); // The first one is still open.
 }
 
 /**

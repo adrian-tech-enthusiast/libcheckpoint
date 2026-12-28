@@ -68,8 +68,10 @@ int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const
     checkpoint_internal_log_reason(refusal);
     return 1;
   }
+
   // The caller has the part, whatever becomes of its line.
   checkpoint->is_given[part] = 1;
+
   // The reason was logged when it broke.
   if (checkpoint->is_broken != 0) {
     return 1;

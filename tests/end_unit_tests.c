@@ -56,10 +56,10 @@ static const char *const test_cells[] = {"a"};
  *   How many things were wrong.
  */
 static int compare_given_parts(const struct checkpoint *checkpoint, const char *expected) {
-  int wrong_count = checkpoint == NULL;
+  int wrong_count = (checkpoint == NULL);
   for (size_t part = 0; part < SHORT_PART_COUNT; part++) {
     int is_given = checkpoint_has_part(checkpoint, part);
-    wrong_count += is_given != expected[part] - '0';
+    wrong_count += (is_given != expected[part] - '0');
   }
   return wrong_count;
 }
@@ -77,7 +77,7 @@ static int check_parts_of_new_run(void) {
   wrong_count = checkpoint_add(checkpoint, 1, test_cells, 1);
   wrong_count += compare_given_parts(checkpoint, "010");
   failure_count += unit_test_report("checkpoint_has_part()", wrong_count == 0, "a part that was added");
-  wrong_count = checkpoint_add(checkpoint, 2, test_cells, 2) != 1;
+  wrong_count = (checkpoint_add(checkpoint, 2, test_cells, 2) != 1);
   wrong_count += compare_given_parts(checkpoint, "010");
   wrong_count += checkpoint_close(checkpoint);
   return failure_count + test_files_report("checkpoint_has_part()", wrong_count, SHORT_LINE "1,a\n", "a part that was refused isn't given");
@@ -110,7 +110,7 @@ static int check_incomplete_run(void) {
   struct checkpoint *checkpoint = test_run_start_short();
   int wrong_count = checkpoint_add(checkpoint, 1, test_cells, 1);
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_finish(checkpoint) != 1;
+  wrong_count += (checkpoint_finish(checkpoint) != 1);
   wrong_count += !kept_messages_are(MESSAGE_START "cannot finish '" TEST_PATH "' with 2 of its 3 parts missing.\n");
   return test_files_report("checkpoint_finish()", wrong_count, SHORT_LINE "1,a\n", "the file stays when parts are missing");
 }
@@ -125,7 +125,7 @@ static int check_run_without_last_part(void) {
   int wrong_count = test_files_write(SHORT_LINE "1,a\n0,a\n");
   struct checkpoint *checkpoint = test_run_resume_short();
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_finish(checkpoint) != 1;
+  wrong_count += (checkpoint_finish(checkpoint) != 1);
   wrong_count += !kept_messages_are(MESSAGE_START "cannot finish '" TEST_PATH "' with 1 of its 3 parts missing.\n");
   return test_files_report("checkpoint_finish()", wrong_count, SHORT_LINE "1,a\n0,a\n", "the file stays when only the last part is missing");
 }
@@ -155,12 +155,12 @@ static int check_complete_run(void) {
  */
 static int check_new_run_without_part(void) {
   struct checkpoint *checkpoint = test_run_start_short();
-  int wrong_count = checkpoint == NULL;
+  int wrong_count = (checkpoint == NULL);
   wrong_count += checkpoint_close(checkpoint);
   int failure_count = test_files_report("checkpoint_close()", wrong_count, NULL, "the file of a run without a part goes");
   checkpoint = test_run_start_short();
   wrong_count = kept_messages_start();
-  wrong_count += checkpoint_finish(checkpoint) != 1;
+  wrong_count += (checkpoint_finish(checkpoint) != 1);
   wrong_count += !kept_messages_are(MESSAGE_START "cannot finish '" TEST_PATH "' with 3 of its 3 parts missing.\n");
   return failure_count + test_files_report("checkpoint_finish()", wrong_count, NULL, "the file of a run without a part goes, and the run isn't complete");
 }
@@ -176,7 +176,7 @@ static int check_old_run_without_part(void) {
   int wrong_count = test_files_write(SHORT_LINE);
   wrong_count += checkpoint_count(TEST_PATH, &count) != CHECKPOINT_STOPPED || count != 0;
   struct checkpoint *checkpoint = test_run_resume_short();
-  wrong_count += checkpoint == NULL;
+  wrong_count += (checkpoint == NULL);
   wrong_count += checkpoint_close(checkpoint);
   return test_files_report("checkpoint_close()", wrong_count, NULL, "a run that goes on without a part leaves no file");
 }
@@ -256,7 +256,7 @@ static int add_parts(struct checkpoint *checkpoint, size_t part_count) {
  */
 static int end_with_failure(const struct run_end *end, struct checkpoint *checkpoint, const char *message) {
   int wrong_count = kept_messages_start();
-  wrong_count += end->end_run(checkpoint) != 1;
+  wrong_count += (end->end_run(checkpoint) != 1);
   return wrong_count + !kept_messages_are(message);
 }
 
@@ -272,7 +272,7 @@ static int end_with_failure(const struct run_end *end, struct checkpoint *checkp
 static int check_deleted_file(const struct run_end *end) {
   struct checkpoint *checkpoint = test_run_start_short();
   int wrong_count = add_parts(checkpoint, end->part_count);
-  wrong_count += unlink(TEST_PATH) != 0;
+  wrong_count += (unlink(TEST_PATH) != 0);
   wrong_count += end_with_failure(end, checkpoint, NO_FILE_MESSAGE);
   return test_files_report(end->subject, wrong_count, NULL, "a file that somebody has deleted");
 }
@@ -289,7 +289,7 @@ static int check_deleted_file(const struct run_end *end) {
 static int check_other_file(const struct run_end *end) {
   struct checkpoint *checkpoint = test_run_start_short();
   int wrong_count = add_parts(checkpoint, end->part_count);
-  wrong_count += unlink(TEST_PATH) != 0;
+  wrong_count += (unlink(TEST_PATH) != 0);
   wrong_count += test_files_write(OTHER_TEXT);
   wrong_count += end_with_failure(end, checkpoint, OTHER_FILE_MESSAGE);
   return test_files_report(end->subject, wrong_count, OTHER_TEXT, "the file of another run at the same path stays");
@@ -307,10 +307,10 @@ static int check_other_file(const struct run_end *end) {
 static int check_moved_file(const struct run_end *end) {
   struct checkpoint *checkpoint = test_run_start_short();
   int wrong_count = add_parts(checkpoint, end->part_count);
-  wrong_count += rename(TEST_PATH, MOVED_PATH) != 0;
+  wrong_count += (rename(TEST_PATH, MOVED_PATH) != 0);
   wrong_count += end_with_failure(end, checkpoint, NO_FILE_MESSAGE);
   wrong_count += !test_files_hold(MOVED_PATH, end->text);
-  wrong_count += unlink(MOVED_PATH) != 0;
+  wrong_count += (unlink(MOVED_PATH) != 0);
   return test_files_report(end->subject, wrong_count, NULL, "a file that somebody has moved stays where it is");
 }
 
@@ -326,11 +326,11 @@ static int check_moved_file(const struct run_end *end) {
 static int check_changed_folder(const struct run_end *end) {
   struct checkpoint *checkpoint = test_run_start_short();
   int wrong_count = add_parts(checkpoint, end->part_count);
-  wrong_count += mkdir(OTHER_FOLDER, 0777) != 0;
-  wrong_count += chdir(OTHER_FOLDER) != 0;
+  wrong_count += (mkdir(OTHER_FOLDER, 0777) != 0);
+  wrong_count += (chdir(OTHER_FOLDER) != 0);
   wrong_count += end_with_failure(end, checkpoint, NO_FILE_MESSAGE);
-  wrong_count += chdir("..") != 0;
-  wrong_count += rmdir(OTHER_FOLDER) != 0;
+  wrong_count += (chdir("..") != 0);
+  wrong_count += (rmdir(OTHER_FOLDER) != 0);
   return test_files_report(end->subject, wrong_count, end->text, "a program that has changed its folder, and the file stays");
 }
 
@@ -345,8 +345,8 @@ static int check_changed_folder(const struct run_end *end) {
  */
 static struct checkpoint* resume_through_link(size_t part_count) {
   int wrong_count = test_files_write(SHORT_LINE);
-  wrong_count += rename(TEST_PATH, MOVED_PATH) != 0;
-  wrong_count += symlink(MOVED_PATH, TEST_PATH) != 0;
+  wrong_count += (rename(TEST_PATH, MOVED_PATH) != 0);
+  wrong_count += (symlink(MOVED_PATH, TEST_PATH) != 0);
   struct checkpoint *checkpoint = test_run_resume_short();
   wrong_count += add_parts(checkpoint, part_count);
   if (wrong_count != 0) {
@@ -367,7 +367,7 @@ static struct checkpoint* resume_through_link(size_t part_count) {
  */
 static int check_link(const struct run_end *end) {
   struct checkpoint *checkpoint = resume_through_link(end->part_count);
-  int wrong_count = checkpoint == NULL;
+  int wrong_count = (checkpoint == NULL);
   wrong_count += end->end_run(checkpoint);
   wrong_count += !test_files_hold(MOVED_PATH, end->text);
   int failure_count = test_files_report(end->subject, wrong_count, end->kept_text, "a link to the file: what stands behind it stays");
@@ -388,9 +388,9 @@ static int check_link(const struct run_end *end) {
  */
 static int check_link_to_deleted_file(const struct run_end *end) {
   struct checkpoint *checkpoint = resume_through_link(end->part_count);
-  int wrong_count = unlink(MOVED_PATH) != 0;
+  int wrong_count = (unlink(MOVED_PATH) != 0);
   wrong_count += end_with_failure(end, checkpoint, NO_FILE_MESSAGE);
-  wrong_count += unlink(TEST_PATH) != 0;
+  wrong_count += (unlink(TEST_PATH) != 0);
   return test_files_report(end->subject, wrong_count, NULL, "a link whose file somebody has deleted stays");
 }
 
