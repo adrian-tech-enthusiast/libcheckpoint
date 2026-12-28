@@ -219,6 +219,7 @@ static int add_up(size_t most_parts) {
     // The run isn't complete, and goes on later.
     return checkpoint_close(checkpoint);
   }
+
   // The file goes only when all results are safe, here on the screen.
   print_total(sums);
   return checkpoint_finish(checkpoint);
