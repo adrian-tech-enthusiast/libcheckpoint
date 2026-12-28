@@ -5,7 +5,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <allocator.h>
 #include <allocator_counter.h>
 #include <test.h>
 #include "../include/checkpoint.h"
@@ -26,9 +25,9 @@
 #define READ_MESSAGE "ERROR checkpoint: cannot read '" TEST_PATH "': Cannot allocate memory.\n"
 
 /**
- * More rounds than a function asks for memory.
+ * The room for what is said about one function.
  */
-#define MOST_ROUNDS 200
+#define NAME_SIZE (ALLOCATOR_COUNTER_TEXT_SIZE + 40)
 
 /**
  * The cells of each part.
@@ -160,7 +159,52 @@ struct memory_case {
    * @var allocator_job_function job.
    */
   allocator_job_function job;
+
+  /**
+   * How often it asks for memory, with what the libraries under it need.
+   *
+   * @var size_t request_count.
+   */
+  size_t request_count;
 };
+
+/**
+ * Report whether a function has told each time that its memory was missing.
+ *
+ * @param const struct memory_case *test
+ *   The function.
+ * @param const struct allocator_counter_report *report
+ *   What the counter has seen.
+ * @param const char *way
+ *   How the requests failed, for the line of the check.
+ *
+ * @return int
+ *   The number of failed checks: 0 or 1.
+ */
+static int report_failures(const struct memory_case *test, const struct allocator_counter_report *report, const char *way) {
+  char text[ALLOCATOR_COUNTER_TEXT_SIZE];
+  int is_right = allocator_counter_describe(report, test->request_count, text, sizeof(text));
+  char name[NAME_SIZE];
+  (void)snprintf(name, sizeof(name), "%s, each one %s", text, way);  // The room is enough for both.
+  return unit_test_report(test->name, is_right, name);
+}
+
+/**
+ * Call a function with too little memory in both ways. The last round of each has enough.
+ *
+ * @param const struct memory_case *test
+ *   The function.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_case(const struct memory_case *test) {
+  struct allocator_counter *counter = allocator_counter_of_program();
+  struct allocator_counter_report report = allocator_counter_fail_each(counter, test->job, NULL, test->request_count + 1);
+  int failure_count = report_failures(test, &report, "alone");
+  report = allocator_counter_fail_from_each(counter, test->job, NULL, test->request_count + 1);
+  return failure_count + report_failures(test, &report, "with all after it");
+}
 
 /**
  * Add a part while there is no memory at all.
@@ -182,16 +226,13 @@ static int check_adding(void) {
 /** {@inheritdoc} */
 int run_memory_unit_tests(void) {
   static const struct memory_case cases[] = {
-    {"checkpoint_overwrite()", create_file},
-    {"checkpoint_resume()", resume_file},
-    {"checkpoint_count()", count_parts},
+    {"checkpoint_overwrite()", create_file, 9},
+    {"checkpoint_resume()", resume_file, 9},
+    {"checkpoint_count()", count_parts, 1},
   };
-  struct allocator_counter *counter = allocator_counter_of_program();
   int failure_count = check_adding();
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-    struct allocator_counter_report report = allocator_counter_fail_each(counter, cases[i].job, NULL, MOST_ROUNDS);
-    printf("%s asked for memory %zu times.\n", cases[i].name, report.failed_count);
-    failure_count += unit_test_report(cases[i].name, report.failed_count > 0 && report.wrong_count == 0, "each request for memory fails once");
+    failure_count += check_case(&cases[i]);
   }
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

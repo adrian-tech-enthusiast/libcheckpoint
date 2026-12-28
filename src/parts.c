@@ -103,10 +103,7 @@ static const char* check_cells(const char *const *cells, size_t cell_count) {
  */
 static int read_part_number(const char *line, size_t *part_out) {
   size_t length = strcspn(line, ",\n");
-  if (line[0] == '0' && length > 1) {
-    return 1;
-  }
-  enum st_number_status status = st_parse_size(line, length, part_out);
+  enum st_number_status status = st_parse_plain_size(line, length, part_out);
   return (status == ST_NUMBER_READ) ? 0 : 1;
 }
 
@@ -169,9 +166,8 @@ static struct csv_record* read_cells(const struct part_line *line) {
     return record;
   }
   // Missing memory comes without a line.
-  size_t start_length = strlen(CHECKPOINT_CSV_LINE);
-  int has_line = strncmp(reason, CHECKPOINT_CSV_LINE, start_length) == 0;
-  const char *shown_reason = (has_line != 0) ? &reason[start_length] : reason;
+  const char *reason_after_line = st_text_after(reason, CHECKPOINT_CSV_LINE);
+  const char *shown_reason = (reason_after_line != NULL) ? reason_after_line : reason;
   char wrong_thing[sizeof(CHECKPOINT_UNREADABLE) + CSV_REASON_SIZE];
   (void)snprintf(wrong_thing, sizeof(wrong_thing), CHECKPOINT_UNREADABLE "%s", shown_reason); // The room fits every reason.
   log_wrong_line(line, wrong_thing);

@@ -3,7 +3,6 @@
  * @brief Runs all tests of the library.
  */
 
-#include <stddef.h>
 #include <stdlib.h>
 #include <allocator_counter.h>
 #include <test.h>

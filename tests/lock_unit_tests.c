@@ -16,7 +16,6 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <filehelper.h>
 #include <test.h>
 #include "../include/checkpoint.h"
 #include "kept_messages.h"

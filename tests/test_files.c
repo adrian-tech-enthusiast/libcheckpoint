@@ -4,7 +4,7 @@
  */
 
 /**
- * For the functions for descriptors, and for lstat() and unlink(), which C11 doesn't have.
+ * For the functions for descriptors, and for unlink(), which C11 doesn't have.
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -91,20 +91,6 @@ void test_files_empty_disk(const struct full_disk *disk) {
 }
 
 /**
- * Tell whether anything stands at a path, also a link that leads to no file.
- *
- * @param const char *path
- *   The path.
- *
- * @return int
- *   1 when something does; otherwise 0.
- */
-static int is_there(const char *path) {
-  struct stat information;
-  return lstat(path, &information) == 0;
-}
-
-/**
  * Print what the run's file holds, without what stands behind a zero byte in a line.
  */
 static void print_file(void) {
@@ -130,11 +116,11 @@ int test_files_are(const char *expected) {
 
 /** {@inheritdoc} */
 int test_files_are_bytes(const char *expected, size_t expected_length) {
-  if (is_there(TEST_NEW_PATH)) {
+  if (unit_test_file_exists(TEST_NEW_PATH) != 0) {
     printf("There is still '%s'.\n", TEST_NEW_PATH);
     return 0;
   }
-  int is_right = (expected == NULL) ? !is_there(TEST_PATH) : unit_test_file_holds(TEST_PATH, expected, expected_length);
+  int is_right = (expected == NULL) ? unit_test_file_exists(TEST_PATH) == 0 : unit_test_file_holds(TEST_PATH, expected, expected_length);
   if (is_right == 0) {
     print_file();
   }
