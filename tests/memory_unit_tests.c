@@ -3,7 +3,6 @@
  * @brief Tests every function without memory.
  */
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <allocator_counter.h>
 #include <test.h>
@@ -23,11 +22,6 @@
  * What is logged when the file can't be read, because the memory is missing.
  */
 #define READ_MESSAGE "ERROR checkpoint: cannot read '" TEST_PATH "': Cannot allocate memory.\n"
-
-/**
- * The room for what is said about one function.
- */
-#define NAME_SIZE (ALLOCATOR_COUNTER_TEXT_SIZE + 40)
 
 /**
  * The cells of each part.
@@ -169,41 +163,20 @@ struct memory_case {
 };
 
 /**
- * Report whether a function has told each time that its memory was missing.
+ * Call a function with too little memory in both ways.
  *
  * @param const struct memory_case *test
  *   The function.
- * @param const struct allocator_counter_report *report
- *   What the counter has seen.
- * @param const char *way
- *   How the requests failed, for the line of the check.
  *
  * @return int
  *   The number of failed checks: 0 or 1.
  */
-static int report_failures(const struct memory_case *test, const struct allocator_counter_report *report, const char *way) {
-  char text[ALLOCATOR_COUNTER_TEXT_SIZE];
-  int is_right = allocator_counter_describe(report, test->request_count, text, sizeof(text));
-  char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%s, each one %s", text, way);  // The room is enough for both.
-  return unit_test_report(test->name, is_right, name);
-}
-
-/**
- * Call a function with too little memory in both ways. The last round of each has enough.
- *
- * @param const struct memory_case *test
- *   The function.
- *
- * @return int
- *   The number of failed checks.
- */
 static int check_case(const struct memory_case *test) {
   struct allocator_counter *counter = allocator_counter_of_program();
-  struct allocator_counter_report report = allocator_counter_fail_each(counter, test->job, NULL, test->request_count + 1);
-  int failure_count = report_failures(test, &report, "alone");
-  report = allocator_counter_fail_from_each(counter, test->job, NULL, test->request_count + 1);
-  return failure_count + report_failures(test, &report, "with all after it");
+  const struct allocator_counter_job counted_job = {.run = test->job, .request_count = test->request_count};
+  char text[ALLOCATOR_COUNTER_TEXT_SIZE];
+  int is_right = allocator_counter_fail_both_ways(counter, &counted_job, text, sizeof(text));
+  return unit_test_report(test->name, is_right, text);
 }
 
 /**
