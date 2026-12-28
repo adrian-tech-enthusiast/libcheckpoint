@@ -160,7 +160,7 @@ static int run_in_steps(size_t limit, double *results) {
   size_t step_count = (SHORT_COUNT + limit - 1) / limit;
   int wrong_count = 0;
   for (size_t i = 0; i < step_count; i++) {
-    wrong_count += finished_count != i * limit;
+    wrong_count += (finished_count != i * limit);
     finished_count = go_on(SHORT_COUNT, limit, results);
   }
   return wrong_count + (finished_count != SHORT_COUNT);
@@ -195,12 +195,14 @@ static int check_stopped_runs(const double *expected) {
  */
 static void run_until_killed(void) {
   static double results[LONG_COUNT];
+
   // It ends by itself after some parts, so that a run lasts for many kills.
   size_t finished_count = go_on(LONG_COUNT, LONG_COUNT / 20, results);
 
   // Another signal tells the parent of a failure.
   pid_t itself = getpid();
   (void)kill(itself, (finished_count == SIZE_MAX) ? SIGTERM : SIGKILL);
+
   // pause() comes back after a signal that is handled, and always with -1.
   int pause_status = -1;
   while (pause_status == -1) {
@@ -346,10 +348,10 @@ struct kill_tally {
 static void look_at_file(struct kill_tally *tally) {
   size_t count = 0;
   enum checkpoint_status status = checkpoint_count(TEST_PATH, &count);
-  tally->wrong_count += status == CHECKPOINT_FAILURE;
+  tally->wrong_count += (status == CHECKPOINT_FAILURE);
   tally->wrong_count += status == CHECKPOINT_STOPPED && count < tally->part_count;
   tally->run_count += status == CHECKPOINT_NONE && tally->part_count > 0;
-  tally->kills_with_parts += count > 0;
+  tally->kills_with_parts += (count > 0);
   tally->part_count = count;
 }
 
@@ -369,7 +371,7 @@ static int check_killed_runs(const double *expected) {
   test_files_clear();
   tally.wrong_count += choose_moments(moments);
   long program_time = measure_program();
-  tally.wrong_count += program_time == 0;
+  tally.wrong_count += (program_time == 0);
   for (size_t i = 0; i < KILL_COUNT; i++) {
     double moment = moments[i] * (double)program_time;
     tally.wrong_count += kill_program((long)moment);

@@ -67,7 +67,7 @@ static enum allocator_job_result create_file(void *context) {
   int wrong_count = test_files_write(FILE_BEFORE);
   wrong_count += kept_messages_start();
   struct checkpoint *checkpoint = checkpoint_overwrite(&short_run);
-  int is_created = checkpoint != NULL;
+  int is_created = (checkpoint != NULL);
   wrong_count += compare_message(is_created, reasons, sizeof(reasons) / sizeof(reasons[0]));
   wrong_count += !test_files_are((is_created != 0) ? SHORT_LINE : FILE_BEFORE);
   wrong_count += checkpoint_close(checkpoint);
@@ -97,7 +97,7 @@ static enum allocator_job_result resume_file(void *context) {
   int wrong_count = test_files_write(FILE_BEFORE);
   wrong_count += kept_messages_start();
   struct checkpoint *checkpoint = test_run_resume_short();
-  int is_resumed = checkpoint != NULL;
+  int is_resumed = (checkpoint != NULL);
   wrong_count += compare_message(is_resumed, reasons, sizeof(reasons) / sizeof(reasons[0]));
   if (is_resumed != 0) {
     wrong_count += checkpoint_has_part(checkpoint, 0) || !checkpoint_has_part(checkpoint, 1);
@@ -125,7 +125,8 @@ static enum allocator_job_result count_parts(void *context) {
   int wrong_count = test_files_write(FILE_BEFORE);
   wrong_count += kept_messages_start();
   enum checkpoint_status status = checkpoint_count(TEST_PATH, &count);
-  int is_counted = status == CHECKPOINT_STOPPED;
+  int is_counted = (status == CHECKPOINT_STOPPED);
+
   // Only the text of the file needs memory.
   wrong_count += !kept_messages_are((is_counted != 0) ? "" : READ_MESSAGE);
   if (wrong_count == 0 && is_counted != 0 && count == 1) {

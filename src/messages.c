@@ -46,6 +46,7 @@ void checkpoint_internal_warn_about_file(const char *path, const char *text) {
 void checkpoint_internal_log_system_error(const char *action, const char *path, int error_number) {
   char reason[CHECKPOINT_REASON_SIZE] = "";
   errno = error_number;
+
   // It gets no path, because the message has it in front of the reason already.
   (void)file_error_text(NULL, reason, sizeof(reason)); // A reason that is cut off still helps.
   char message[CHECKPOINT_MESSAGE_SIZE];

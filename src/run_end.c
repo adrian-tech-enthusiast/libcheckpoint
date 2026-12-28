@@ -29,6 +29,7 @@ static int find_own_file(const struct checkpoint *checkpoint) {
   if (file_is_at(checkpoint->stream, checkpoint->path)) {
     return 0;
   }
+
   // Somebody can have deleted the file by hand, and another run have started at its path.
   if (errno == 0) {
     checkpoint_internal_log_about_file(checkpoint->path, "isn't the file of this run any more.");
@@ -86,8 +87,10 @@ static int delete_and_close(const struct checkpoint *checkpoint) {
  */
 static int close_kept_file(const struct checkpoint *checkpoint) {
   int find_status = find_own_file(checkpoint);
+
   // The stream remembers a write that failed earlier, so the status is 1 then too.
   int close_status = file_close(checkpoint->stream);
+
   // The first reason is enough. For a file that broke, checkpoint_add() has said it already.
   if (close_status != 0 && find_status == 0 && checkpoint->is_broken == 0) {
     checkpoint_internal_log_system_error("write", checkpoint->path, errno);
@@ -108,6 +111,7 @@ static int close_file(const struct checkpoint *checkpoint) {
   if (checkpoint->written_count > 0) {
     return close_kept_file(checkpoint);
   }
+
   // Without a part, there is nothing to go on with. The next start would find a run that was
   // stopped, and ask what to do about it.
   int status = delete_and_close(checkpoint);

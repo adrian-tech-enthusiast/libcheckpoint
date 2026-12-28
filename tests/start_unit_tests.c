@@ -56,7 +56,7 @@ static int check_earlier_file(void) {
   for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
     int wrong_count = test_files_write(texts[i]);
     wrong_count += kept_messages_start();
-    wrong_count += checkpoint_create(&short_run) != NULL;
+    wrong_count += (checkpoint_create(&short_run) != NULL);
     wrong_count += !kept_messages_are(THERE_MESSAGE);
     failure_count += test_files_report("checkpoint_create()", wrong_count, texts[i], names[i]);
   }
@@ -130,16 +130,16 @@ static int link_letter(const char *link_path) {
 static int check_link_at_the_path(void) {
   int wrong_count = link_letter(TEST_PATH);
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_create(&short_run) != NULL;
+  wrong_count += (checkpoint_create(&short_run) != NULL);
   wrong_count += !kept_messages_are(THERE_MESSAGE);
   int failure_count = test_files_report("checkpoint_create()", wrong_count, LETTER_TEXT, "a link to a file stays");
 
   struct checkpoint *checkpoint = checkpoint_overwrite(&short_run);
-  wrong_count = checkpoint == NULL;
+  wrong_count = (checkpoint == NULL);
   wrong_count += !test_files_hold(LETTER_PATH, LETTER_TEXT);
   failure_count += test_files_report("checkpoint_overwrite()", wrong_count, SHORT_LINE, "it replaces a link, and not the file behind it");
   wrong_count = checkpoint_close(checkpoint);
-  wrong_count += unlink(LETTER_PATH) != 0;
+  wrong_count += (unlink(LETTER_PATH) != 0);
   return failure_count + test_files_report("checkpoint_close()", wrong_count, NULL, "it deletes the file, and not the letter");
 }
 
@@ -151,7 +151,7 @@ static int check_link_at_the_path(void) {
  */
 static int check_link_to_nothing(void) {
   test_files_clear();
-  int wrong_count = symlink("no-such-file.txt", TEST_PATH) != 0;
+  int wrong_count = (symlink("no-such-file.txt", TEST_PATH) != 0);
   struct checkpoint *checkpoint = checkpoint_create(&short_run);
   struct stat information = {.st_mode = 0};
   wrong_count += lstat(TEST_PATH, &information) != 0 || S_ISREG(information.st_mode) == 0;
@@ -169,11 +169,11 @@ static int check_link_to_nothing(void) {
 static int check_link_at_the_unfinished_name(void) {
   int wrong_count = link_letter(TEST_NEW_PATH);
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_create(&short_run) != NULL;
+  wrong_count += (checkpoint_create(&short_run) != NULL);
   wrong_count += !kept_messages_are(DRAFT_MESSAGE "Too many levels of symbolic links.\n");
   wrong_count += !test_files_hold(LETTER_PATH, LETTER_TEXT);
-  wrong_count += unlink(LETTER_PATH) != 0;
-  wrong_count += unlink(TEST_NEW_PATH) != 0;
+  wrong_count += (unlink(LETTER_PATH) != 0);
+  wrong_count += (unlink(TEST_NEW_PATH) != 0);
   return test_files_report("checkpoint_create()", wrong_count, NULL, "nothing is written behind a link at the unfinished name");
 }
 
@@ -185,11 +185,11 @@ static int check_link_at_the_unfinished_name(void) {
  */
 static int check_permissions(void) {
   int wrong_count = test_files_write(EARLIER_TEXT);
-  wrong_count += chmod(TEST_PATH, S_IRUSR | S_IWUSR) != 0;
+  wrong_count += (chmod(TEST_PATH, S_IRUSR | S_IWUSR) != 0);
   struct checkpoint *checkpoint = checkpoint_overwrite(&short_run);
   struct stat information = {.st_mode = 0};
-  wrong_count += stat(TEST_PATH, &information) != 0;
-  wrong_count += (information.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO)) != (S_IRUSR | S_IWUSR);
+  wrong_count += (stat(TEST_PATH, &information) != 0);
+  wrong_count += ((information.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO)) != (S_IRUSR | S_IWUSR));
   int failure_count = test_files_report("checkpoint_overwrite()", wrong_count, SHORT_LINE, "the new file has the permissions of the earlier one");
   int close_status = checkpoint_close(checkpoint);
   return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file with the permissions of the earlier one");
@@ -226,15 +226,15 @@ static int check_pipe_at_the_path(void) {
   (void)snprintf(expected, sizeof(expected), "%s%s%s%s", seek_message, seek_message, draft_message, draft_message);
   size_t count = 99;
   test_files_clear();
-  int wrong_count = mkfifo(TEST_PATH, S_IRUSR | S_IWUSR) != 0;
+  int wrong_count = (mkfifo(TEST_PATH, S_IRUSR | S_IWUSR) != 0);
   wrong_count += kept_messages_start();
   (void)alarm(WAIT_LIMIT); // It ends the tests when a call waits.
-  wrong_count += checkpoint_count(TEST_PATH, &count) != CHECKPOINT_FAILURE;
-  wrong_count += test_run_resume_short() != NULL;
-  wrong_count += checkpoint_create(&short_run) != NULL;
-  wrong_count += checkpoint_overwrite(&short_run) != NULL;
+  wrong_count += (checkpoint_count(TEST_PATH, &count) != CHECKPOINT_FAILURE);
+  wrong_count += (test_run_resume_short() != NULL);
+  wrong_count += (checkpoint_create(&short_run) != NULL);
+  wrong_count += (checkpoint_overwrite(&short_run) != NULL);
   (void)alarm(0); // Nothing waits any more.
-  wrong_count += count != 0;
+  wrong_count += (count != 0);
   wrong_count += !kept_messages_are(expected);
   wrong_count += remove_pipe(TEST_PATH);
   return test_files_report("four functions", wrong_count, NULL, "a pipe in the place of the file is refused at once, and stays");
@@ -253,15 +253,15 @@ static int check_pipe_at_the_path(void) {
  */
 static int check_pipe_at_the_unfinished_name(int is_read, const char *name) {
   test_files_clear();
-  int wrong_count = mkfifo(TEST_NEW_PATH, S_IRUSR | S_IWUSR) != 0;
+  int wrong_count = (mkfifo(TEST_NEW_PATH, S_IRUSR | S_IWUSR) != 0);
   int reading_end = (is_read != 0) ? open(TEST_NEW_PATH, O_RDONLY | O_NONBLOCK) : -1;
   wrong_count += kept_messages_start();
   (void)alarm(WAIT_LIMIT); // As above.
-  wrong_count += checkpoint_create(&short_run) != NULL;
+  wrong_count += (checkpoint_create(&short_run) != NULL);
   (void)alarm(0); // As above.
   wrong_count += !kept_messages_are(DRAFT_MESSAGE "Invalid argument.\n");
   if (is_read != 0) {
-    wrong_count += close(reading_end) != 0;
+    wrong_count += (close(reading_end) != 0);
   }
   wrong_count += remove_pipe(TEST_NEW_PATH);
   return test_files_report("checkpoint_create()", wrong_count, NULL, name);
@@ -277,7 +277,7 @@ static int check_missing_folder(void) {
   struct checkpoint_run lost_run = short_run;
   lost_run.path = "no-such-folder/run.txt";
   int wrong_count = kept_messages_start();
-  wrong_count += checkpoint_create(&lost_run) != NULL;
+  wrong_count += (checkpoint_create(&lost_run) != NULL);
   wrong_count += !kept_messages_are(MESSAGE_START "cannot start the '.unfinished' file of 'no-such-folder/run.txt': No such file or directory.\n");
   return unit_test_report("checkpoint_create()", wrong_count == 0, "a folder that isn't there");
 }

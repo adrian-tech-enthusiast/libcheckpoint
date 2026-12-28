@@ -33,6 +33,7 @@ static const char* check_value(const struct checkpoint_value *value) {
   if (value->name == NULL || value->text == NULL) {
     return "a value of the run has no name or no text.";
   }
+
   // The line of a part begins with a digit.
   if (st_is_empty(value->name) || st_is_digit(value->name[0])) {
     return "the name of a value is empty or begins with a digit.";
@@ -73,6 +74,7 @@ const char* checkpoint_internal_check_run(const struct checkpoint_run *run) {
   if (run->part_count == 0) {
     return "the run has no parts.";
   }
+
   // The line of a part has its number too.
   if (run->max_cell_count == SIZE_MAX) {
     return "a part has more cells than fit into the memory.";
@@ -127,11 +129,13 @@ static void log_other_text(const char *path, const struct checkpoint_value *valu
   char name[CHECKPOINT_NAME_SIZE];
   char file_text[CHECKPOINT_TEXT_SIZE];
   char run_text[CHECKPOINT_TEXT_SIZE];
+
   // A text that is too long loses its end.
   (void)st_copy_start(value->name, SIZE_MAX, name, sizeof(name));
   (void)st_copy_start(text, length, file_text, sizeof(file_text));
   (void)st_copy_start(value->text, SIZE_MAX, run_text, sizeof(run_text));
   char difference[CHECKPOINT_MESSAGE_SIZE];
+
   // The room is enough for a name and two texts of the greatest length.
   (void)snprintf(difference, sizeof(difference), "is from another run: its '%s' is '%s', and not '%s'.", name, file_text, run_text);
   checkpoint_internal_log_about_file(path, difference);
@@ -149,6 +153,7 @@ static void log_missing_value(const char *path, const struct checkpoint_value *v
   char name[CHECKPOINT_NAME_SIZE];
   (void)st_copy_start(value->name, SIZE_MAX, name, sizeof(name)); // A name that is too long loses its end.
   char difference[CHECKPOINT_MESSAGE_SIZE];
+
   // The room is enough for a name of the greatest length.
   (void)snprintf(difference, sizeof(difference), "is from another run: it has no value '%s' at this place.", name);
   checkpoint_internal_log_about_file(path, difference);
@@ -189,6 +194,7 @@ const char* checkpoint_internal_compare_values(const struct checkpoint_run *run,
     if (compare_value(&run->values[i], line, run->path) != 0) {
       return NULL;
     }
+
     // It was the same, so it has its line end.
     size_t length = strcspn(line, "\n");
     line = &line[length + 1];

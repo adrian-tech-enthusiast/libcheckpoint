@@ -45,6 +45,7 @@ static const char *const test_cells[] = {"a", "1"};
 static int fill_disk_of_new_file(void) {
   struct full_disk disk;
   int status = test_files_fill_disk(&disk, TEST_NEW_PATH);
+
   // The library closes the first descriptor, and nobody needs the second one.
   return (status == 0 && close(disk.kept_descriptor) == 0) ? 0 : 1;
 }
@@ -64,7 +65,7 @@ static int check_full_disk_at_the_start(const struct checkpoint_run *run, const 
   int wrong_count = test_files_write(WIDE_LINES THREE_PARTS);
   planned_calls_start((struct call_plan){.lock_number = 1, .program = fill_disk_of_new_file});
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_overwrite(run) != NULL;
+  wrong_count += (checkpoint_overwrite(run) != NULL);
   wrong_count += !kept_messages_are(FULL_DISK_MESSAGE);
   struct call_report report = planned_calls_stop();
   wrong_count += report.lock_count != 1 || report.wrong_count != 0;
@@ -106,12 +107,13 @@ static int check_disk_that_fills(const char *second_cell, const char *name) {
   int wrong_count = checkpoint_add(checkpoint, 1, test_cells, 2);
   wrong_count += test_files_fill_disk(&disk, TEST_PATH);
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_add(checkpoint, 2, full_cells, 2) != 1;
+  wrong_count += (checkpoint_add(checkpoint, 2, full_cells, 2) != 1);
   test_files_empty_disk(&disk);
-  wrong_count += checkpoint_add(checkpoint, 3, test_cells, 2) != 1;
+  wrong_count += (checkpoint_add(checkpoint, 3, test_cells, 2) != 1);
   wrong_count += !checkpoint_has_part(checkpoint, 2) || !checkpoint_has_part(checkpoint, 3);
+
   // Whoever asks only at the end has to learn it too.
-  wrong_count += checkpoint_close(checkpoint) != 1;
+  wrong_count += (checkpoint_close(checkpoint) != 1);
   wrong_count += !kept_messages_are(FULL_DISK_MESSAGE);
   return test_files_report("checkpoint_add()", wrong_count, WIDE_LINES "1,a,1\n", name);
 }
@@ -135,11 +137,11 @@ static int check_disk_without_room(const char *subject, end_run_function end_run
   int wrong_count = test_files_fill_disk(&disk, TEST_PATH);
   wrong_count += kept_messages_start();
   for (size_t part = 0; part < SHORT_PART_COUNT; part++) {
-    wrong_count += checkpoint_add(checkpoint, part, test_cells, 1) != 1;
+    wrong_count += (checkpoint_add(checkpoint, part, test_cells, 1) != 1);
     wrong_count += !checkpoint_has_part(checkpoint, part);
   }
   test_files_empty_disk(&disk);
-  wrong_count += end_run(checkpoint) != expected_status;
+  wrong_count += (end_run(checkpoint) != expected_status);
   wrong_count += !kept_messages_are(FULL_DISK_MESSAGE);
   return test_files_report(subject, wrong_count, NULL, "a disk that is full from the first part on: one message, and no file is left");
 }
@@ -156,12 +158,12 @@ static int check_full_disk_later(void) {
   struct taken_parts parts = {.count = 0};
   int wrong_count = test_files_write(CUT_TEXT);
   struct checkpoint *checkpoint = test_run_resume_wide(&parts);
-  wrong_count += parts.count != 3;
+  wrong_count += (parts.count != 3);
   wrong_count += test_files_fill_disk(&disk, TEST_PATH);
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_add(checkpoint, 1, test_cells, 2) != 1;
+  wrong_count += (checkpoint_add(checkpoint, 1, test_cells, 2) != 1);
   test_files_empty_disk(&disk);
-  wrong_count += checkpoint_close(checkpoint) != 1;
+  wrong_count += (checkpoint_close(checkpoint) != 1);
   wrong_count += !kept_messages_are(FULL_DISK_MESSAGE);
   return test_files_report("checkpoint_resume()", wrong_count, WIDE_LINES THREE_PARTS, "a full disk doesn't keep a run from going on, and no part is lost");
 }
@@ -177,7 +179,7 @@ static int check_failed_cut(void) {
   int wrong_count = test_files_write(CUT_TEXT);
   planned_calls_start((struct call_plan){.cut_error = EIO});
   wrong_count += kept_messages_start();
-  wrong_count += test_run_resume_wide(&parts) != NULL;
+  wrong_count += (test_run_resume_wide(&parts) != NULL);
   wrong_count += !kept_messages_are(WRITE_MESSAGE "Input/output error.\n");
   (void)planned_calls_stop(); // The message says that the plan was followed.
   return test_files_report("checkpoint_resume()", wrong_count, CUT_TEXT, "a file that can't be cut");
@@ -194,7 +196,7 @@ static int check_failed_close(void) {
   int wrong_count = checkpoint_add(checkpoint, 1, test_cells, 2);
   planned_calls_start((struct call_plan){.close_error = EIO});
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_close(checkpoint) != 1;
+  wrong_count += (checkpoint_close(checkpoint) != 1);
   wrong_count += !kept_messages_are(WRITE_MESSAGE "Input/output error.\n");
   (void)planned_calls_stop(); // The message says that the plan was followed.
   return test_files_report("checkpoint_close()", wrong_count, WIDE_LINES "1,a,1\n", "a file that can't be closed");
@@ -213,9 +215,9 @@ static int check_closed_descriptor(void) {
   int wrong_count = checkpoint_add(checkpoint, 1, test_cells, 2);
   wrong_count += test_files_fill_disk(&disk, TEST_PATH);
   test_files_empty_disk(&disk);
-  wrong_count += close(disk.descriptor) != 0;
+  wrong_count += (close(disk.descriptor) != 0);
   wrong_count += kept_messages_start();
-  wrong_count += checkpoint_close(checkpoint) != 1;
+  wrong_count += (checkpoint_close(checkpoint) != 1);
   wrong_count += !kept_messages_are(MESSAGE_START "cannot find '" TEST_PATH "': Bad file descriptor.\n");
   return test_files_report("checkpoint_close()", wrong_count, WIDE_LINES "1,a,1\n", "a file whose descriptor is closed already");
 }
@@ -226,6 +228,7 @@ int run_disk_unit_tests(void) {
   failure_count += check_disk_that_fills("1", "a disk that fills with a short part: one message, no part after it, and the ones from before stay");
   const char *long_cell = test_run_long_cell();
   failure_count += check_disk_that_fills(long_cell, "a disk that fills in the middle of a long part: the same");
+
   // The caller has all results. Only for a run that goes on, the file misses something.
   failure_count += check_disk_without_room("checkpoint_finish()", checkpoint_finish, 0);
   failure_count += check_disk_without_room("checkpoint_close()", checkpoint_close, 1);
