@@ -5,7 +5,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <allocator.h>
 #include <allocator_counter.h>
 #include <test.h>
 #include "../include/checkpoint.h"
