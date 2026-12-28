@@ -34,8 +34,8 @@ int test_run_take_any(size_t part, const char *const *cells, size_t cell_count, 
 }
 
 /**
- * Keep the cells of a part: a checkpoint_take_function. It refuses a first cell "refused", and cells that
- * are longer than its room.
+ * Keep the cells of a part: a checkpoint_take_function. It refuses a first cell "refused", and
+ * cells that are longer than its room.
  *
  * @param size_t part
  *   The part.

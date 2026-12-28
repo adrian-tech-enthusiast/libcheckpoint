@@ -17,9 +17,6 @@
  */
 #define NO_RUN "there is no run, or it has no path."
 #define NO_VALUE "the run has no value that tells it from another one."
-#define NO_TEXT "a value of the run has no name or no text."
-#define WRONG_NAME "the name of a value is empty or begins with a digit."
-#define LINE_BREAK "a value has a line break, or a colon in its name."
 
 /**
  * Give a run to each function that opens a file. All refuse it, and the file that is there
@@ -82,7 +79,7 @@ struct refused_run {
 static int check_refused_runs(void) {
   const struct checkpoint_value *values = wide_run.values;
 
-  // The name of the check. The path, the values, their number, the parts, and the most cells of one.
+  // The name of the check. The path, the values, their number, the parts, and the most cells.
   const struct refused_run cases[] = {
     {"no path", {NULL, values, 2, 5, 2}, NO_RUN},
     {"no values", {TEST_PATH, NULL, 2, 5, 2}, NO_VALUE},
@@ -140,15 +137,15 @@ struct refused_values {
  */
 static int check_refused_values(void) {
   static const struct refused_values cases[] = {
-    {"a value without a name", {{NULL, "7"}}, 1, NO_TEXT},
-    {"a value without a text", {{"seed", NULL}}, 1, NO_TEXT},
-    {"a second value without a text", {{"seed", "7"}, {"input", NULL}}, 2, NO_TEXT},
-    {"an empty name", {{"", "7"}}, 1, WRONG_NAME},
-    {"a name that begins with 0", {{"0a", "7"}}, 1, WRONG_NAME},
-    {"a name that begins with 9", {{"9a", "7"}}, 1, WRONG_NAME},
-    {"a colon in a name", {{"a:b", "7"}}, 1, LINE_BREAK},
-    {"a line break in a name", {{"a\nb", "7"}}, 1, LINE_BREAK},
-    {"a line break in a text", {{"seed", "7\n8"}}, 1, LINE_BREAK},
+    {"a value without a name", {{NULL, "7"}}, 1, "value 1 of the run has no name."},
+    {"a value without a text", {{"seed", NULL}}, 1, "value 1 of the run has no text."},
+    {"a second value without a text", {{"seed", "7"}, {"input", NULL}}, 2, "value 2 of the run has no text."},
+    {"an empty name", {{"", "7"}}, 1, "value 1 of the run has an empty name."},
+    {"a name that begins with 0", {{"0a", "7"}}, 1, "value 1 of the run has a name that begins with a digit."},
+    {"a name that begins with 9", {{"9a", "7"}}, 1, "value 1 of the run has a name that begins with a digit."},
+    {"a colon in a name", {{"a:b", "7"}}, 1, "value 1 of the run has a colon in its name."},
+    {"a line break in a name", {{"a\nb", "7"}}, 1, "value 1 of the run has a line break in its name."},
+    {"a line break in a text", {{"seed", "7\n8"}}, 1, "value 1 of the run has a line break in its text."},
   };
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -174,7 +171,7 @@ static int check_missing_objects(void) {
   wrong_count += (checkpoint_create(NULL) != NULL);
   wrong_count += (checkpoint_overwrite(NULL) != NULL);
   wrong_count += (checkpoint_resume(NULL, test_run_take_any, NULL) != NULL);
-  wrong_count += (checkpoint_add(NULL, 0, NULL, 0) != 1);
+  wrong_count += (checkpoint_add(NULL, 0, NULL, 0) != CHECKPOINT_PART_REFUSED);
   wrong_count += checkpoint_has_part(NULL, 0);
   wrong_count += (checkpoint_finish(NULL) != 1);
   wrong_count += checkpoint_close(NULL); // It says nothing: there is nothing to close.

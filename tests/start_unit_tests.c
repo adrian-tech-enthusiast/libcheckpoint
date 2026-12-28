@@ -82,7 +82,7 @@ static int check_overwrite(const char *earlier_text, const char *name) {
   struct checkpoint *checkpoint = checkpoint_overwrite(&short_run);
   struct call_report report = planned_calls_stop();
   wrong_count += report.unsynced_count != 0 || report.unlocked_count != 0;
-  wrong_count += checkpoint_add(checkpoint, 1, cells, 1);
+  wrong_count += (checkpoint_add(checkpoint, 1, cells, 1) != CHECKPOINT_PART_WRITTEN);
   wrong_count += checkpoint_close(checkpoint);
   return test_files_report("checkpoint_overwrite()", wrong_count, SHORT_LINE "1,c\n", name);
 }

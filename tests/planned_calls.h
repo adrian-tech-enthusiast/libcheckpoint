@@ -1,7 +1,7 @@
 /**
  * @file planned_calls.h
- * @brief Replaces five functions of libfile, so that a test can let them fail, or let another
- *   program do something just before.
+ * @brief Replaces six functions of libfile, and fseek(), so that a test can let them fail, or
+ *   let another program do something in the middle of a call.
  */
 
 #ifndef PLANNED_CALLS_H
@@ -11,7 +11,7 @@
 #include <stdio.h>
 
 /**
- * What another program does. It returns 0 when that worked.
+ * What another program does. It returns how many things were wrong with it.
  */
 typedef int (*other_program_function)(void);
 
@@ -40,6 +40,37 @@ struct call_plan {
    * @var int lock_error.
    */
   int lock_error;
+
+  /**
+   * What another program does just after the first call of file_update(), which looks for a
+   * file.
+   *
+   * @var other_program_function look_program.
+   */
+  other_program_function look_program;
+
+  /**
+   * The call of fseek() that the next two fields are about, from 1. The first one asks whether
+   * the file is a pipe. To read the file, the second one goes to its end, and the third one
+   * back.
+   *
+   * @var size_t seek_number.
+   */
+  size_t seek_number;
+
+  /**
+   * What another program does just before that call.
+   *
+   * @var other_program_function seek_program.
+   */
+  other_program_function seek_program;
+
+  /**
+   * The error of that call.
+   *
+   * @var int seek_error.
+   */
+  int seek_error;
 
   /**
    * The error of file_draft_finish_open(): the file doesn't get its name.
@@ -83,6 +114,20 @@ struct call_report {
   size_t lock_count;
 
   /**
+   * How often file_update() was called.
+   *
+   * @var size_t look_count.
+   */
+  size_t look_count;
+
+  /**
+   * How often fseek() was called.
+   *
+   * @var size_t seek_count.
+   */
+  size_t seek_count;
+
+  /**
    * How often a file was given its name or deleted while it wasn't locked.
    *
    * @var size_t unlocked_count.
@@ -97,7 +142,7 @@ struct call_report {
   size_t unsynced_count;
 
   /**
-   * How often the other program failed.
+   * How many things were wrong with the other program.
    *
    * @var int wrong_count.
    */

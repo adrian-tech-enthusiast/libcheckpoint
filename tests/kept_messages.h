@@ -49,14 +49,16 @@ int kept_messages_are_reasons(const char *const *reasons, size_t reason_count);
 /**
  * Stop, and compare what was kept with the reasons that a single failure can have.
  *
- * @param const char *const *reasons
- *   The reasons, without MESSAGE_START and the line end.
- * @param size_t reason_count
+ * @param const char *const *starts
+ *   How each reason begins, without MESSAGE_START. What follows can be the words of another
+ *   library.
+ * @param size_t start_count
  *   How many there are.
  *
  * @return int
- *   1 when one message came, with one of them; otherwise 0, and what was kept is printed.
+ *   1 when one message came, and begins with one of them; otherwise 0, and what was kept is
+ *   printed.
  */
-int kept_messages_are_one_of(const char *const *reasons, size_t reason_count);
+int kept_messages_are_one_of(const char *const *starts, size_t start_count);
 
 #endif // KEPT_MESSAGES_H

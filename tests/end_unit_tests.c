@@ -74,10 +74,10 @@ static int check_parts_of_new_run(void) {
   struct checkpoint *checkpoint = test_run_start_short();
   int wrong_count = compare_given_parts(checkpoint, "000");
   int failure_count = unit_test_report("checkpoint_has_part()", wrong_count == 0, "a new run has none");
-  wrong_count = checkpoint_add(checkpoint, 1, test_cells, 1);
+  wrong_count = (checkpoint_add(checkpoint, 1, test_cells, 1) != CHECKPOINT_PART_WRITTEN);
   wrong_count += compare_given_parts(checkpoint, "010");
   failure_count += unit_test_report("checkpoint_has_part()", wrong_count == 0, "a part that was added");
-  wrong_count = (checkpoint_add(checkpoint, 2, test_cells, 2) != 1);
+  wrong_count = (checkpoint_add(checkpoint, 2, test_cells, 2) != CHECKPOINT_PART_REFUSED);
   wrong_count += compare_given_parts(checkpoint, "010");
   wrong_count += checkpoint_close(checkpoint);
   return failure_count + test_files_report("checkpoint_has_part()", wrong_count, SHORT_LINE "1,a\n", "a part that was refused isn't given");
@@ -108,7 +108,7 @@ static int check_parts_of_old_run(void) {
  */
 static int check_incomplete_run(void) {
   struct checkpoint *checkpoint = test_run_start_short();
-  int wrong_count = checkpoint_add(checkpoint, 1, test_cells, 1);
+  int wrong_count = (checkpoint_add(checkpoint, 1, test_cells, 1) != CHECKPOINT_PART_WRITTEN);
   wrong_count += kept_messages_start();
   wrong_count += (checkpoint_finish(checkpoint) != 1);
   wrong_count += !kept_messages_are(MESSAGE_START "cannot finish '" TEST_PATH "' with 2 of its 3 parts missing.\n");
@@ -139,8 +139,8 @@ static int check_run_without_last_part(void) {
 static int check_complete_run(void) {
   int wrong_count = test_files_write(SHORT_LINE "1,a\n");
   struct checkpoint *checkpoint = test_run_resume_short();
-  wrong_count += checkpoint_add(checkpoint, 0, test_cells, 1);
-  wrong_count += checkpoint_add(checkpoint, 2, test_cells, 1);
+  wrong_count += (checkpoint_add(checkpoint, 0, test_cells, 1) != CHECKPOINT_PART_WRITTEN);
+  wrong_count += (checkpoint_add(checkpoint, 2, test_cells, 1) != CHECKPOINT_PART_WRITTEN);
   wrong_count += kept_messages_start();
   wrong_count += checkpoint_finish(checkpoint);
   wrong_count += !kept_messages_are("");
@@ -236,7 +236,7 @@ struct run_end {
 static int add_parts(struct checkpoint *checkpoint, size_t part_count) {
   int wrong_count = 0;
   for (size_t part = 0; part < part_count; part++) {
-    wrong_count += checkpoint_add(checkpoint, part, test_cells, 1);
+    wrong_count += (checkpoint_add(checkpoint, part, test_cells, 1) != CHECKPOINT_PART_WRITTEN);
   }
   return wrong_count;
 }

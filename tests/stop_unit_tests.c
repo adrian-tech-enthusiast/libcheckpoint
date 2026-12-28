@@ -103,14 +103,14 @@ static int take_result(size_t part, const char *const *cells, size_t cell_count,
  *   Receives the result in its place.
  *
  * @return int
- *   What checkpoint_add() gives.
+ *   0 when the part is in the file; otherwise 1.
  */
 static int add_result(struct checkpoint *checkpoint, size_t part, double *results) {
   char number[NUMBER_SIZE];
   results[part] = calculate_part(part);
   (void)snprintf(number, sizeof(number), "%.17g", results[part]);
   const char *const cells[] = {number};
-  return checkpoint_add(checkpoint, part, cells, 1);
+  return (checkpoint_add(checkpoint, part, cells, 1) == CHECKPOINT_PART_WRITTEN) ? 0 : 1;
 }
 
 /**

@@ -90,7 +90,8 @@ static int check_full_disks_at_the_start(void) {
 
 /**
  * Check a disk that becomes full between two parts. The reason is logged once, and no later
- * part is written, also when there is room again: it could stand behind a piece of a line.
+ * part is written, also when there is room again: it could stand behind a piece of a line. A
+ * wrong part is still refused.
  *
  * @param const char *second_cell
  *   A cell of the part that the disk has no room for.
@@ -104,17 +105,18 @@ static int check_disk_that_fills(const char *second_cell, const char *name) {
   const char *const full_cells[] = {"a", second_cell};
   struct full_disk disk;
   struct checkpoint *checkpoint = test_run_start_wide();
-  int wrong_count = checkpoint_add(checkpoint, 1, test_cells, 2);
+  int wrong_count = (checkpoint_add(checkpoint, 1, test_cells, 2) != CHECKPOINT_PART_WRITTEN);
   wrong_count += test_files_fill_disk(&disk, TEST_PATH);
   wrong_count += kept_messages_start();
-  wrong_count += (checkpoint_add(checkpoint, 2, full_cells, 2) != 1);
+  wrong_count += (checkpoint_add(checkpoint, 2, full_cells, 2) != CHECKPOINT_PART_NOT_WRITTEN);
   test_files_empty_disk(&disk);
-  wrong_count += (checkpoint_add(checkpoint, 3, test_cells, 2) != 1);
+  wrong_count += (checkpoint_add(checkpoint, 3, test_cells, 2) != CHECKPOINT_PART_NOT_WRITTEN);
   wrong_count += !checkpoint_has_part(checkpoint, 2) || !checkpoint_has_part(checkpoint, 3);
+  wrong_count += (checkpoint_add(checkpoint, 2, test_cells, 2) != CHECKPOINT_PART_REFUSED);
 
   // Whoever asks only at the end has to learn it too.
   wrong_count += (checkpoint_close(checkpoint) != 1);
-  wrong_count += !kept_messages_are(FULL_DISK_MESSAGE);
+  wrong_count += !kept_messages_are(FULL_DISK_MESSAGE MESSAGE_START "a part was added for the second time.\n");
   return test_files_report("checkpoint_add()", wrong_count, WIDE_LINES "1,a,1\n", name);
 }
 
@@ -137,7 +139,7 @@ static int check_disk_without_room(const char *subject, end_run_function end_run
   int wrong_count = test_files_fill_disk(&disk, TEST_PATH);
   wrong_count += kept_messages_start();
   for (size_t part = 0; part < SHORT_PART_COUNT; part++) {
-    wrong_count += (checkpoint_add(checkpoint, part, test_cells, 1) != 1);
+    wrong_count += (checkpoint_add(checkpoint, part, test_cells, 1) != CHECKPOINT_PART_NOT_WRITTEN);
     wrong_count += !checkpoint_has_part(checkpoint, part);
   }
   test_files_empty_disk(&disk);
@@ -161,7 +163,7 @@ static int check_full_disk_later(void) {
   wrong_count += (parts.count != 3);
   wrong_count += test_files_fill_disk(&disk, TEST_PATH);
   wrong_count += kept_messages_start();
-  wrong_count += (checkpoint_add(checkpoint, 1, test_cells, 2) != 1);
+  wrong_count += (checkpoint_add(checkpoint, 1, test_cells, 2) != CHECKPOINT_PART_NOT_WRITTEN);
   test_files_empty_disk(&disk);
   wrong_count += (checkpoint_close(checkpoint) != 1);
   wrong_count += !kept_messages_are(FULL_DISK_MESSAGE);
@@ -193,7 +195,7 @@ static int check_failed_cut(void) {
  */
 static int check_failed_close(void) {
   struct checkpoint *checkpoint = test_run_start_wide();
-  int wrong_count = checkpoint_add(checkpoint, 1, test_cells, 2);
+  int wrong_count = (checkpoint_add(checkpoint, 1, test_cells, 2) != CHECKPOINT_PART_WRITTEN);
   planned_calls_start((struct call_plan){.close_error = EIO});
   wrong_count += kept_messages_start();
   wrong_count += (checkpoint_close(checkpoint) != 1);
@@ -212,7 +214,7 @@ static int check_failed_close(void) {
 static int check_closed_descriptor(void) {
   struct full_disk disk;
   struct checkpoint *checkpoint = test_run_start_wide();
-  int wrong_count = checkpoint_add(checkpoint, 1, test_cells, 2);
+  int wrong_count = (checkpoint_add(checkpoint, 1, test_cells, 2) != CHECKPOINT_PART_WRITTEN);
   wrong_count += test_files_fill_disk(&disk, TEST_PATH);
   test_files_empty_disk(&disk);
   wrong_count += (close(disk.descriptor) != 0);

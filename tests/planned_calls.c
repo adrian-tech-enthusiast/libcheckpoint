@@ -1,7 +1,7 @@
 /**
  * @file planned_calls.c
- * @brief Replaces five functions of libfile, so that a test can let them fail, or let another
- *   program do something just before.
+ * @brief Replaces six functions of libfile, and fseek(), so that a test can let them fail, or
+ *   let another program do something in the middle of a call.
  */
 
 #include <errno.h>
@@ -135,6 +135,58 @@ int __real_file_close(FILE *stream);
  */
 int __wrap_file_close(FILE *stream);
 
+/**
+ * Call libfile's own file_update().
+ *
+ * @param const char *path
+ *   Its path.
+ *
+ * @return FILE*
+ *   The open file; NULL when there is none or it can't be opened, with the reason in errno.
+ */
+FILE* __real_file_update(const char *path);
+
+/**
+ * Open a file to read and to write it, and then do what the plan says.
+ *
+ * @param const char *path
+ *   Its path.
+ *
+ * @return FILE*
+ *   The open file; NULL when there is none or it can't be opened, with the reason in errno.
+ */
+FILE* __wrap_file_update(const char *path);
+
+/**
+ * Call C's own fseek().
+ *
+ * @param FILE *stream
+ *   The open file.
+ * @param long offset
+ *   The place, counted from the origin.
+ * @param int origin
+ *   SEEK_SET, SEEK_CUR or SEEK_END.
+ *
+ * @return int
+ *   0 on success; otherwise another number, with the reason in errno.
+ */
+int __real_fseek(FILE *stream, long offset, int origin);
+
+/**
+ * Do what the plan says for a call of fseek().
+ *
+ * @param FILE *stream
+ *   The open file.
+ * @param long offset
+ *   The place, counted from the origin.
+ * @param int origin
+ *   SEEK_SET, SEEK_CUR or SEEK_END.
+ *
+ * @return int
+ *   0 on success; otherwise another number, with the reason in errno.
+ */
+int __wrap_fseek(FILE *stream, long offset, int origin);
+
 /** {@inheritdoc} */
 void planned_calls_start(struct call_plan plan) {
   current_plan = plan;
@@ -163,6 +215,31 @@ int __wrap_file_lock(FILE *stream) {
     return 1;
   }
   return __real_file_lock(stream);
+}
+
+/** {@inheritdoc} */
+FILE* __wrap_file_update(const char *path) {
+  FILE *stream = __real_file_update(path);
+  int error = errno;
+  current_report.look_count++;
+  if (current_report.look_count == 1 && current_plan.look_program != NULL) {
+    current_report.wrong_count += current_plan.look_program();
+  }
+  errno = error; // The library asks for the reason.
+  return stream;
+}
+
+/** {@inheritdoc} */
+int __wrap_fseek(FILE *stream, long offset, int origin) {
+  current_report.seek_count++;
+  if (current_report.seek_count == current_plan.seek_number && current_plan.seek_program != NULL) {
+    current_report.wrong_count += current_plan.seek_program();
+  }
+  if (current_plan.seek_error != 0 && current_report.seek_count == current_plan.seek_number) {
+    errno = current_plan.seek_error;
+    return -1;
+  }
+  return __real_fseek(stream, offset, origin);
 }
 
 /**

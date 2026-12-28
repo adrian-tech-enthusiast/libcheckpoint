@@ -43,32 +43,44 @@ void checkpoint_internal_log_reason(const char *reason);
  * Log what is wrong with a file.
  *
  * @param const char *path
- *   The path of the file.
- * @param const char *text
- *   What stands behind the path in the message, such as "is in use by another program."
+ *   The path of the file, with which the message begins.
+ * @param const char *behind
+ *   What stands behind it, from the space to the full stop, such as " is there already.".
  */
-void checkpoint_internal_log_about_file(const char *path, const char *text);
+void checkpoint_internal_log_about_file(const char *path, const char *behind);
 
 /**
  * Warn about a file. The run goes on.
  *
  * @param const char *path
- *   The path of the file.
- * @param const char *text
- *   What stands behind the path in the message.
+ *   The path of the file, with which the message begins.
+ * @param const char *behind
+ *   What stands behind it, from the space to the full stop.
  */
-void checkpoint_internal_warn_about_file(const char *path, const char *text);
+void checkpoint_internal_warn_about_file(const char *path, const char *behind);
 
 /**
- * Log what failed with a file, and why.
+ * Log what can't be done with a file.
  *
- * @param const char *action
- *   What failed, such as "read".
+ * @param const char *before
+ *   What can't be done, with the space in front of the path, such as "cannot finish ".
+ * @param const char *path
+ *   The path of the file.
+ * @param const char *behind
+ *   What stands behind the path, up to the full stop.
+ */
+void checkpoint_internal_log_failure(const char *before, const char *path, const char *behind);
+
+/**
+ * Log what failed with a file, and the reason of the system.
+ *
+ * @param const char *before
+ *   What failed, with the space in front of the path, such as "cannot read ".
  * @param const char *path
  *   The path of the file.
  * @param int error_number
  *   The value of errno after the failure.
  */
-void checkpoint_internal_log_system_error(const char *action, const char *path, int error_number);
+void checkpoint_internal_log_system_error(const char *before, const char *path, int error_number);
 
 #endif // MESSAGES_H

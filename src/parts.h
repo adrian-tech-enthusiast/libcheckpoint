@@ -1,83 +1,126 @@
 /**
  * @file parts.h
- * @brief The line of a part: check a part and write it, count the lines, and read them again.
+ * @brief The line of a part: check its cells and write it, read it again, and count the lines.
  */
 
 #ifndef PARTS_H
 #define PARTS_H
 
 #include <stddef.h>
-#include "../include/checkpoint.h"
+#include <stdio.h>
+#include <csv.h>
 
 /**
- * What the reading of a file needs: the run, and where its parts go. The library reads a part,
- * and the caller's function takes it.
+ * A part, as it comes from the caller or from its line in the file.
  */
-struct checkpoint_reading {
+struct checkpoint_part {
 
   /**
-   * The run, as the caller gave it.
+   * Its number, from 0.
    *
-   * @var const struct checkpoint_run *run.
+   * @var size_t number.
    */
-  const struct checkpoint_run *run;
+  size_t number;
 
   /**
-   * The open run, which marks each part that was read.
+   * Its cells. It can be NULL when there are none.
    *
-   * @var struct checkpoint *checkpoint.
+   * @var const char *const *cells.
    */
-  struct checkpoint *checkpoint;
+  const char *const *cells;
 
   /**
-   * The caller's function, which gets the cells.
+   * How many there are.
    *
-   * @var checkpoint_take_function take_part.
+   * @var size_t cell_count.
    */
-  checkpoint_take_function take_part;
-
-  /**
-   * What it gets with them.
-   *
-   * @var void *context.
-   */
-  void *context;
+  size_t cell_count;
 };
 
 /**
- * Tell why a part can't be added.
+ * A line of a file, and where it stands.
+ */
+struct checkpoint_line {
+
+  /**
+   * The path of the file, for the messages.
+   *
+   * @var const char *path.
+   */
+  const char *path;
+
+  /**
+   * The number of the line, from 1.
+   *
+   * @var size_t number.
+   */
+  size_t number;
+
+  /**
+   * The line, its line end, and everything behind it.
+   *
+   * @var const char *text.
+   */
+  const char *text;
+
+  /**
+   * How many bytes the line has, without its line end.
+   *
+   * @var size_t length.
+   */
+  size_t length;
+};
+
+/**
+ * Tell why the cells of a part can't stand in a file.
  *
- * @param const struct checkpoint *checkpoint
- *   The open file.
- * @param size_t part
- *   The number of the part.
- * @param const char *const *cells
- *   Its cells.
- * @param size_t cell_count
- *   How many there are.
+ * @param const struct checkpoint_part *part
+ *   The part.
  *
  * @return const char*
- *   The reason; NULL when the part is right.
+ *   The first reason; NULL when each cell is right.
  */
-const char* checkpoint_internal_check_part(const struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count);
+const char* checkpoint_internal_check_cells(const struct checkpoint_part *part);
 
 /**
  * Write a part on a line of its own, and hand it to the system.
  *
- * @param struct checkpoint *checkpoint
- *   The open file.
- * @param size_t part
- *   The number of the part.
- * @param const char *const *cells
- *   Its cells.
- * @param size_t cell_count
- *   How many there are.
+ * @param FILE *stream
+ *   The open file, which stands at its end.
+ * @param const struct checkpoint_part *part
+ *   The part, whose cells were checked.
+ * @param const char **fields
+ *   Room for one field more than the part has cells. Nothing in it is needed afterwards.
  *
  * @return int
  *   0 on success; otherwise 1, with the reason in errno. A piece of the line can be in the
  *   file then.
  */
-int checkpoint_internal_write_part(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count);
+int checkpoint_internal_write_part(FILE *stream, const struct checkpoint_part *part, const char **fields);
+
+/**
+ * Read a part from its line.
+ *
+ * @param const struct checkpoint_line *line
+ *   The line.
+ * @param struct checkpoint_part *part_out
+ *   Receives the part, on success only. Its cells belong to the record.
+ *
+ * @return struct csv_record*
+ *   The record of the line, which csv_record_destroy() frees; NULL on failure, with the reason
+ *   logged.
+ */
+struct csv_record* checkpoint_internal_read_part(const struct checkpoint_line *line, struct checkpoint_part *part_out);
+
+/**
+ * Log what is wrong with a line of a file.
+ *
+ * @param const struct checkpoint_line *line
+ *   The line.
+ * @param const char *wrong_thing
+ *   What stands behind the number of the line in the message, without a full stop.
+ */
+void checkpoint_internal_log_wrong_line(const struct checkpoint_line *line, const char *wrong_thing);
 
 /**
  * Count the parts in the lines of a file, whatever run they are of.
@@ -89,18 +132,5 @@ int checkpoint_internal_write_part(struct checkpoint *checkpoint, size_t part, c
  *   Their number.
  */
 size_t checkpoint_internal_count_parts(const char *text);
-
-/**
- * Read the parts of a run that was stopped.
- *
- * @param const struct checkpoint_reading *reading
- *   The run, and where its parts go.
- * @param const char *lines
- *   The complete lines behind those of the values.
- *
- * @return int
- *   0 on success; otherwise 1, with the reason logged.
- */
-int checkpoint_internal_read_parts(const struct checkpoint_reading *reading, const char *lines);
 
 #endif // PARTS_H

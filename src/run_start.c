@@ -32,19 +32,19 @@ typedef FILE* (*start_file_function)(const char *path, const char *text);
 /**
  * Count the parts in an open file.
  *
+ * @param FILE *stream
+ *   The open file.
  * @param const char *path
- *   The path of the file.
+ *   Its path, for the message.
  * @param size_t *part_count_out
  *   Receives the number of parts, on success only.
  *
  * @return enum checkpoint_status
  *   CHECKPOINT_STOPPED on success; otherwise CHECKPOINT_FAILURE, with the reason logged.
  */
-static enum checkpoint_status count_parts_of_file(const char *path, size_t *part_count_out) {
-  int error_number = 0;
-  char *text = checkpoint_internal_read_lines(path, &error_number);
+static enum checkpoint_status count_parts_of_file(FILE *stream, const char *path, size_t *part_count_out) {
+  char *text = checkpoint_internal_read_lines(stream, path);
   if (text == NULL) {
-    checkpoint_internal_log_read_error(path, error_number);
     return CHECKPOINT_FAILURE;
   }
   *part_count_out = checkpoint_internal_count_parts(text);
@@ -87,9 +87,7 @@ static FILE* start_with_first_lines(const struct checkpoint_run *run, start_file
  *   The open file; NULL on failure, with the reason logged, and an earlier file as it was.
  */
 static struct checkpoint* start_run(const struct checkpoint_run *run, start_file_function start_file) {
-  const char *refusal = checkpoint_internal_check_run(run);
-  if (refusal != NULL) {
-    checkpoint_internal_log_reason(refusal);
+  if (checkpoint_internal_check_run(run) != 0) {
     return NULL;
   }
   struct checkpoint *checkpoint = checkpoint_internal_prepare_run(run);
@@ -136,10 +134,8 @@ static int read_values_and_parts(const struct checkpoint_reading *reading, const
  */
 static int read_file(const struct checkpoint_reading *reading, FILE *stream) {
   const char *path = reading->run->path;
-  int error_number = 0;
-  char *text = checkpoint_internal_read_lines(path, &error_number);
+  char *text = checkpoint_internal_read_lines(stream, path);
   if (text == NULL) {
-    checkpoint_internal_log_read_error(path, error_number);
     return 1;
   }
   int status = read_values_and_parts(reading, text);
@@ -218,7 +214,7 @@ enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out
   if (stream == NULL) {
     return CHECKPOINT_NONE;
   }
-  enum checkpoint_status status = count_parts_of_file(path, part_count_out);
+  enum checkpoint_status status = count_parts_of_file(stream, path, part_count_out);
   (void)file_close(stream); // Nothing was written.
   return status;
 }
@@ -239,9 +235,7 @@ struct checkpoint* checkpoint_resume(const struct checkpoint_run *run, checkpoin
     checkpoint_internal_log_reason("checkpoint_resume() needs a function that takes the parts.");
     return NULL;
   }
-  const char *refusal = checkpoint_internal_check_run(run);
-  if (refusal != NULL) {
-    checkpoint_internal_log_reason(refusal);
+  if (checkpoint_internal_check_run(run) != 0) {
     return NULL;
   }
   return resume_run(run, take_part, context);

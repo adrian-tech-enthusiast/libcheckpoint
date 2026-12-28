@@ -16,41 +16,47 @@ void checkpoint_internal_log_reason(const char *reason) {
 }
 
 /**
- * Send a message that begins with the path of a file.
+ * Send a message that has the path of a file in it. Of a long path, it shows the end.
  *
  * @param enum logger_level level
  *   How important it is.
+ * @param const char *before
+ *   What stands in front of the path.
  * @param const char *path
  *   The path of the file.
- * @param const char *text
- *   What stands behind the path in the message.
+ * @param const char *behind
+ *   What stands behind the path.
  */
-static void send_about_file(enum logger_level level, const char *path, const char *text) {
+static void send_about_file(enum logger_level level, const char *before, const char *path, const char *behind) {
   char message[CHECKPOINT_MESSAGE_SIZE];
   const char *shown_path = st_text_end(path, CHECKPOINT_PATH_LENGTH);
-  int length = snprintf(message, sizeof(message), "'%s' %s", shown_path, text);
+  int length = snprintf(message, sizeof(message), "%s'%s'%s", before, shown_path, behind);
   logger_log_formatted(level, "checkpoint", message, length);
 }
 
 /** {@inheritdoc} */
-void checkpoint_internal_log_about_file(const char *path, const char *text) {
-  send_about_file(LOGGER_ERROR, path, text);
+void checkpoint_internal_log_about_file(const char *path, const char *behind) {
+  send_about_file(LOGGER_ERROR, "", path, behind);
 }
 
 /** {@inheritdoc} */
-void checkpoint_internal_warn_about_file(const char *path, const char *text) {
-  send_about_file(LOGGER_WARNING, path, text);
+void checkpoint_internal_warn_about_file(const char *path, const char *behind) {
+  send_about_file(LOGGER_WARNING, "", path, behind);
 }
 
 /** {@inheritdoc} */
-void checkpoint_internal_log_system_error(const char *action, const char *path, int error_number) {
+void checkpoint_internal_log_failure(const char *before, const char *path, const char *behind) {
+  send_about_file(LOGGER_ERROR, before, path, behind);
+}
+
+/** {@inheritdoc} */
+void checkpoint_internal_log_system_error(const char *before, const char *path, int error_number) {
   char reason[CHECKPOINT_REASON_SIZE] = "";
   errno = error_number;
 
   // It gets no path, because the message has it in front of the reason already.
   (void)file_error_text(NULL, reason, sizeof(reason)); // A reason that is cut off still helps.
-  char message[CHECKPOINT_MESSAGE_SIZE];
-  const char *shown_path = st_text_end(path, CHECKPOINT_PATH_LENGTH);
-  int length = snprintf(message, sizeof(message), "cannot %s '%s': %s.", action, shown_path, reason);
-  logger_log_formatted(LOGGER_ERROR, "checkpoint", message, length);
+  char behind[CHECKPOINT_REASON_SIZE + sizeof(": .")];
+  (void)snprintf(behind, sizeof(behind), ": %s.", reason); // The room fits every reason.
+  checkpoint_internal_log_failure(before, path, behind);
 }
