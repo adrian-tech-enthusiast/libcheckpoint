@@ -34,8 +34,7 @@ static const char* check_value(const struct checkpoint_value *value) {
     return "a value of the run has no name or no text.";
   }
   // The line of a part begins with a digit.
-  int begins_with_digit = value->name[0] >= '0' && value->name[0] <= '9';
-  if (value->name[0] == '\0' || begins_with_digit != 0) {
+  if (st_is_empty(value->name) || st_is_digit(value->name[0])) {
     return "the name of a value is empty or begins with a digit.";
   }
   if (strpbrk(value->name, ":\n") != NULL || strchr(value->text, '\n') != NULL) {
@@ -108,36 +107,8 @@ char* checkpoint_internal_make_first_lines(const struct checkpoint_run *run) {
  *   What stands behind the name; NULL when the line is of another value.
  */
 static const char* find_value_text(const struct checkpoint_value *value, const char *line) {
-  size_t name_length = strlen(value->name);
-  if (strncmp(line, value->name, name_length) != 0) {
-    return NULL;
-  }
-  const char *separator = &line[name_length];
-  size_t separator_length = strlen(CHECKPOINT_SEPARATOR);
-  if (strncmp(separator, CHECKPOINT_SEPARATOR, separator_length) != 0) {
-    return NULL;
-  }
-  return &separator[separator_length];
-}
-
-/**
- * Copy what a message shows of a text. A text that is too long loses its end, and no letter is
- * cut in the middle.
- *
- * @param char *shown_text
- *   Receives the copy.
- * @param size_t size
- *   The room for it, with the closing NUL.
- * @param const char *text
- *   The text. It may go on behind its length.
- * @param size_t length
- *   Its length.
- */
-static void copy_shown_text(char *shown_text, size_t size, const char *text, size_t length) {
-  size_t room = (length < size) ? length : size - 1;
-  size_t shown_length = st_text_start(text, room);
-  memcpy(shown_text, text, shown_length);
-  shown_text[shown_length] = '\0';
+  const char *separator = st_text_after(line, value->name);
+  return st_text_after(separator, CHECKPOINT_SEPARATOR);
 }
 
 /**
@@ -156,11 +127,10 @@ static void log_other_text(const char *path, const struct checkpoint_value *valu
   char name[CHECKPOINT_NAME_SIZE];
   char file_text[CHECKPOINT_TEXT_SIZE];
   char run_text[CHECKPOINT_TEXT_SIZE];
-  size_t name_length = strlen(value->name);
-  size_t run_length = strlen(value->text);
-  copy_shown_text(name, sizeof(name), value->name, name_length);
-  copy_shown_text(file_text, sizeof(file_text), text, length);
-  copy_shown_text(run_text, sizeof(run_text), value->text, run_length);
+  // A text that is too long loses its end.
+  (void)st_copy_start(value->name, SIZE_MAX, name, sizeof(name));
+  (void)st_copy_start(text, length, file_text, sizeof(file_text));
+  (void)st_copy_start(value->text, SIZE_MAX, run_text, sizeof(run_text));
   char difference[CHECKPOINT_MESSAGE_SIZE];
   // The room is enough for a name and two texts of the greatest length.
   (void)snprintf(difference, sizeof(difference), "is from another run: its '%s' is '%s', and not '%s'.", name, file_text, run_text);
@@ -177,8 +147,7 @@ static void log_other_text(const char *path, const struct checkpoint_value *valu
  */
 static void log_missing_value(const char *path, const struct checkpoint_value *value) {
   char name[CHECKPOINT_NAME_SIZE];
-  size_t name_length = strlen(value->name);
-  copy_shown_text(name, sizeof(name), value->name, name_length);
+  (void)st_copy_start(value->name, SIZE_MAX, name, sizeof(name)); // A name that is too long loses its end.
   char difference[CHECKPOINT_MESSAGE_SIZE];
   // The room is enough for a name of the greatest length.
   (void)snprintf(difference, sizeof(difference), "is from another run: it has no value '%s' at this place.", name);
@@ -206,7 +175,7 @@ static int compare_value(const struct checkpoint_value *value, const char *line,
   }
 
   size_t length = strcspn(text, "\n");
-  if (length != strlen(value->text) || strncmp(text, value->text, length) != 0) {
+  if (!st_is_same_text(text, length, value->text)) {
     log_other_text(path, value, text, length);
     return 1;
   }

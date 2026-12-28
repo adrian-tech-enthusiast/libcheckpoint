@@ -222,6 +222,35 @@ static int check_cut_letters_of_a_value(void) {
 }
 
 /**
+ * Check a value of Latin-1, whose last letter is the first byte of a longer one in UTF-8. It
+ * fits into the message, so it is shown whole.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_latin_value(void) {
+  const struct checkpoint_value value = {"place", "caf\xE9"};
+  int wrong_count = refuse_other_value(value, "place: th\xE9\n", OTHER_RUN_MESSAGE "its 'place' is 'th\xE9', and not 'caf\xE9'.\n");
+  return test_files_report("checkpoint_resume()", wrong_count, "place: th\xE9\n", "a value of Latin-1 is shown whole");
+}
+
+/**
+ * Check a missing name that is one byte too long for a message.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_long_name(void) {
+  char name[NAME_LIMIT + 2];
+  fill_text(name, sizeof(name), 'n');
+  const struct checkpoint_value value = {name, "7"};
+  char expected[MESSAGE_SIZE];
+  (void)snprintf(expected, sizeof(expected), OTHER_RUN_MESSAGE "it has no value '%.*s' at this place.\n", NAME_LIMIT, name);
+  int wrong_count = refuse_other_value(value, WIDE_LINES, expected);
+  return test_files_report("checkpoint_resume()", wrong_count, WIDE_LINES, "a missing name that is too long for a message");
+}
+
+/**
  * Check a missing name that has a letter of two bytes just where a message cuts it.
  *
  * @return int
@@ -246,5 +275,7 @@ int run_foreign_unit_tests(void) {
   failure_count += check_long_values();
   failure_count += check_cut_letters_of_a_value();
   failure_count += check_cut_letter_of_a_name();
+  failure_count += check_long_name();
+  failure_count += check_latin_value();
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
