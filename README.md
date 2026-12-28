@@ -69,10 +69,10 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.1.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.1.0) or later | gives the memory, and lets your program replace where it comes from |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.2.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.2.0) or later | gives the memory, and lets your program replace where it comes from |
 | [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [5.2.1](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v5.2.1) or later | reads the number of a part, puts the first lines together, and shortens a text for a message |
 | [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.0.1](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.0.1) or later | gets the reason when a function fails |
-| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [3.2.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v3.2.0) or later | gives a new file its name when it is complete, and reads, opens, locks, closes and deletes it |
+| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [3.3.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v3.3.0) or later | gives a new file its name when it is complete, and reads, opens, locks, closes and deletes it |
 | [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [3.1.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v3.1.0) or later | writes and reads the cells of a part |
 
 The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program
