@@ -1,15 +1,13 @@
 /**
  * @file parts.c
- * @brief The line of a part: check a part and write it, count the lines, and read them again.
+ * @brief The line of a part: check its cells and write it, read it again, and count the lines.
  */
 
 #include <stdio.h>
 #include <string.h>
 #include <csv.h>
-#include <logger.h>
 #include <strutils.h>
 #include "messages.h"
-#include "open_run.h"
 #include "parts.h"
 
 /**
@@ -28,66 +26,45 @@
  */
 #define CHECKPOINT_UNREADABLE "can't be read: "
 
-/**
- * A line of the file, for the messages about it.
- */
-struct part_line {
-
-  /**
-   * The path of the file.
-   *
-   * @var const char *path.
-   */
-  const char *path;
-
-  /**
-   * The number of the line, from 1.
-   *
-   * @var size_t number.
-   */
-  size_t number;
-
-  /**
-   * The line, and everything behind it.
-   *
-   * @var const char *text.
-   */
-  const char *text;
-
-  /**
-   * How many bytes the line has, without its line end.
-   *
-   * @var size_t length.
-   */
-  size_t length;
-};
-
-/**
- * Tell why the cells of a part can't stand in the file.
- *
- * @param const char *const *cells
- *   The cells.
- * @param size_t cell_count
- *   How many there are.
- *
- * @return const char*
- *   The first reason; NULL when each cell is right.
- */
-static const char* check_cells(const char *const *cells, size_t cell_count) {
-  if (cells == NULL && cell_count > 0) {
+/** {@inheritdoc} */
+const char* checkpoint_internal_check_cells(const struct checkpoint_part *part) {
+  if (part->cells == NULL && part->cell_count > 0) {
     return "a part has no cells, but a number of them.";
   }
-  for (size_t i = 0; i < cell_count; i++) {
-    if (cells[i] == NULL) {
+  for (size_t i = 0; i < part->cell_count; i++) {
+    if (part->cells[i] == NULL) {
       return "a cell of a part is missing.";
     }
 
     // Only a line end says that a part is complete.
-    if (strchr(cells[i], '\n') != NULL) {
+    if (strchr(part->cells[i], '\n') != NULL) {
       return "a cell of a part has a line break.";
     }
   }
   return NULL;
+}
+
+/** {@inheritdoc} */
+int checkpoint_internal_write_part(FILE *stream, const struct checkpoint_part *part, const char **fields) {
+  char number[CHECKPOINT_NUMBER_SIZE];
+  (void)snprintf(number, sizeof(number), "%zu", part->number); // The room fits every number.
+  fields[0] = number;
+  for (size_t i = 0; i < part->cell_count; i++) {
+    fields[i + 1] = part->cells[i];
+  }
+  int write_status = csv_write_record(stream, NULL, fields, part->cell_count + 1);
+  fields[0] = NULL; // The number ends with this function.
+  if (write_status != 0) {
+    return 1;
+  }
+  return (fflush(stream) == 0) ? 0 : 1;
+}
+
+/** {@inheritdoc} */
+void checkpoint_internal_log_wrong_line(const struct checkpoint_line *line, const char *wrong_thing) {
+  char behind[CHECKPOINT_MESSAGE_SIZE];
+  (void)snprintf(behind, sizeof(behind), ": its line %zu %s.", line->number, wrong_thing); // The room fits every reason.
+  checkpoint_internal_log_failure("cannot go on with ", line->path, behind);
 }
 
 /**
@@ -109,58 +86,16 @@ static int read_part_number(const char *line, size_t *part_out) {
 }
 
 /**
- * Log what is wrong with a line of a file.
+ * Read the fields of a line.
  *
- * @param const struct part_line *line
- *   The line.
- * @param const char *wrong_thing
- *   What stands behind the number of the line in the message.
- */
-static void log_wrong_line(const struct part_line *line, const char *wrong_thing) {
-  char message[CHECKPOINT_MESSAGE_SIZE];
-  const char *shown_path = st_text_end(line->path, CHECKPOINT_PATH_LENGTH);
-  int length = snprintf(message, sizeof(message), "cannot go on with '%s': its line %zu %s.", shown_path, line->number, wrong_thing);
-  logger_log_formatted(LOGGER_ERROR, "checkpoint", message, length);
-}
-
-/**
- * Find out which part a line has.
- *
- * @param const struct checkpoint *checkpoint
- *   The open file, for the parts of its run.
- * @param const char *line
- *   The line with its line end, and everything behind it.
- * @param size_t *part_out
- *   Receives the number of the part, on success only.
- *
- * @return const char*
- *   NULL on success; otherwise what is wrong with the line, for a message.
- */
-static const char* find_part(const struct checkpoint *checkpoint, const char *line, size_t *part_out) {
-  size_t part = 0;
-  if (read_part_number(line, &part) != 0) {
-    return "doesn't begin with the number of a part";
-  }
-  if (part >= checkpoint->part_count) {
-    return "has a part that the run doesn't have";
-  }
-  if (checkpoint->is_given[part] != 0) {
-    return "has a part for the second time";
-  }
-  *part_out = part;
-  return NULL;
-}
-
-/**
- * Read the cells of a line.
- *
- * @param const struct part_line *line
+ * @param const struct checkpoint_line *line
  *   The line.
  *
  * @return struct csv_record*
- *   The cells, which csv_record_destroy() frees; NULL on failure, with the reason logged.
+ *   The number and the cells, which csv_record_destroy() frees; NULL on failure, with the
+ *   reason logged.
  */
-static struct csv_record* read_cells(const struct part_line *line) {
+static struct csv_record* read_fields(const struct checkpoint_line *line) {
   char reason[CSV_REASON_SIZE];
   struct csv_record *record = csv_parse_record(line->text, line->length, NULL, reason);
   if (record != NULL) {
@@ -172,95 +107,25 @@ static struct csv_record* read_cells(const struct part_line *line) {
   const char *shown_reason = (reason_after_line != NULL) ? reason_after_line : reason;
   char wrong_thing[sizeof(CHECKPOINT_UNREADABLE) + CSV_REASON_SIZE];
   (void)snprintf(wrong_thing, sizeof(wrong_thing), CHECKPOINT_UNREADABLE "%s", shown_reason); // The room fits every reason.
-  log_wrong_line(line, wrong_thing);
+  checkpoint_internal_log_wrong_line(line, wrong_thing);
   return NULL;
 }
 
-/**
- * Hand the cells of a part to the caller, and mark the part.
- *
- * @param const struct checkpoint_reading *reading
- *   The run, and where its parts go.
- * @param size_t part
- *   The number of the part.
- * @param const struct csv_record *record
- *   The number, and then the cells.
- *
- * @return const char*
- *   NULL on success; otherwise what is wrong with the line, for a message.
- */
-static const char* hand_over_cells(const struct checkpoint_reading *reading, size_t part, const struct csv_record *record) {
-  struct checkpoint *checkpoint = reading->checkpoint;
-  size_t cell_count = record->field_count - 1;
-  if (cell_count > checkpoint->max_cell_count) {
-    return "has more cells than a part of the run";
+/** {@inheritdoc} */
+struct csv_record* checkpoint_internal_read_part(const struct checkpoint_line *line, struct checkpoint_part *part_out) {
+  size_t number = 0;
+  if (read_part_number(line->text, &number) != 0) {
+    checkpoint_internal_log_wrong_line(line, "doesn't begin with the number of a part");
+    return NULL;
   }
-  if (reading->take_part(part, &record->fields[1], cell_count, reading->context) != 0) {
-    return "has cells that the run can't have written";
-  }
-  checkpoint->is_given[part] = 1;
-  checkpoint->written_count++;
-  return NULL;
-}
-
-/**
- * Read a part from its line in the file.
- *
- * @param const struct checkpoint_reading *reading
- *   The run, and where its parts go.
- * @param const struct part_line *line
- *   The line.
- *
- * @return int
- *   0 on success; otherwise 1, with the reason logged.
- */
-static int read_part(const struct checkpoint_reading *reading, const struct part_line *line) {
-  size_t part = 0;
-  const char *wrong_thing = find_part(reading->checkpoint, line->text, &part);
-  if (wrong_thing != NULL) {
-    log_wrong_line(line, wrong_thing);
-    return 1;
-  }
-  struct csv_record *record = read_cells(line);
+  struct csv_record *record = read_fields(line);
   if (record == NULL) {
-    return 1;
+    return NULL;
   }
-  wrong_thing = hand_over_cells(reading, part, record);
-  csv_record_destroy(record);
-  if (wrong_thing != NULL) {
-    log_wrong_line(line, wrong_thing);
-    return 1;
-  }
-  return 0;
-}
-
-/** {@inheritdoc} */
-const char* checkpoint_internal_check_part(const struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count) {
-  if (part >= checkpoint->part_count) {
-    return "the run doesn't have the part that was added.";
-  }
-  if (checkpoint->is_given[part] != 0) {
-    return "a part was added for the second time.";
-  }
-  if (cell_count > checkpoint->max_cell_count) {
-    return "a part has more cells than the run allows.";
-  }
-  return check_cells(cells, cell_count);
-}
-
-/** {@inheritdoc} */
-int checkpoint_internal_write_part(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count) {
-  char number[CHECKPOINT_NUMBER_SIZE];
-  (void)snprintf(number, sizeof(number), "%zu", part); // The room fits every number.
-  checkpoint->line[0] = number;
-  for (size_t i = 0; i < cell_count; i++) {
-    checkpoint->line[i + 1] = cells[i];
-  }
-
-  if (csv_write_record(checkpoint->stream, NULL, checkpoint->line, cell_count + 1) != 0) {
-    return 1;
-  }
-  return (fflush(checkpoint->stream) == 0) ? 0 : 1;
+  part_out->number = number;
+  part_out->cells = &record->fields[1];
+  part_out->cell_count = record->field_count - 1;
+  return record;
 }
 
 /** {@inheritdoc} */
@@ -276,19 +141,4 @@ size_t checkpoint_internal_count_parts(const char *text) {
     line = &line[length + 1];
   }
   return count;
-}
-
-/** {@inheritdoc} */
-int checkpoint_internal_read_parts(const struct checkpoint_reading *reading, const char *lines) {
-  // Each value has a line above them.
-  struct part_line line = {.path = reading->run->path, .number = reading->run->value_count, .text = lines};
-  while (line.text[0] != '\0') {
-    line.number++;
-    line.length = strcspn(line.text, "\n");
-    if (read_part(reading, &line) != 0) {
-      return 1;
-    }
-    line.text = &line.text[line.length + 1];
-  }
-  return 0;
 }

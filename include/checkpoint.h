@@ -21,8 +21,9 @@
  *   cut off by a stop, and is left out, also when it could be read.
  * - The end of the program, however it comes, loses no part for which checkpoint_add() has
  *   returned 0. A power failure can lose the parts that the system hasn't written to the disk
- *   yet, which are mostly those of the last half minute. The zero bytes that it can leave at
- *   the end of the file belong to what was cut off.
+ *   yet, which are mostly those of the last half minute. The zero bytes that it can leave
+ *   behind the last line belong to what was cut off. Before a later line, they make the file a
+ *   wrong one.
  * - A run that goes on uses the same file. It takes away what was cut off, and writes
  *   nothing before its next part. So a second stop loses no more than the first one, and a
  *   full disk doesn't keep a run from going on.
@@ -137,7 +138,7 @@ struct checkpoint_run {
 enum checkpoint_status {
 
   /**
-   * No file: a new run can begin.
+   * There is no file.
    */
   CHECKPOINT_NONE,
 
@@ -150,6 +151,28 @@ enum checkpoint_status {
    * No answer: there may be a file, but it can't be read and written.
    */
   CHECKPOINT_FAILURE,
+};
+
+/**
+ * What became of a part that was given to checkpoint_add().
+ */
+enum checkpoint_part_status {
+
+  /**
+   * It is in the file. This is the only answer that is 0.
+   */
+  CHECKPOINT_PART_WRITTEN,
+
+  /**
+   * It is refused, and isn't given. The run isn't complete before it is added in another form.
+   */
+  CHECKPOINT_PART_REFUSED,
+
+  /**
+   * It is given, but it isn't in the file, as on a full disk. The run can be finished without
+   * it, and a run that goes on later calculates it again.
+   */
+  CHECKPOINT_PART_NOT_WRITTEN,
 };
 
 /**
@@ -192,7 +215,8 @@ typedef int (*checkpoint_take_function)(size_t part, const char *const *cells, s
  * @return enum checkpoint_status
  *   CHECKPOINT_NONE when there is no file, and CHECKPOINT_STOPPED when there is one.
  *   CHECKPOINT_FAILURE when a pointer is NULL, the file can't be read and written, it is a
- *   pipe or a folder, anything stands behind a zero byte in it, or the memory is missing.
+ *   pipe, a folder or a device without an end, anything stands behind a zero byte in it, or the
+ *   memory is missing.
  */
 enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out);
 
@@ -238,8 +262,9 @@ struct checkpoint* checkpoint_overwrite(const struct checkpoint_run *run);
  * Go on with the file of a run that was stopped.
  *
  * The values at its top must be those of the run, in the same order. Each part must be
- * one of the run, come once, and have cells that the caller's function takes. Only what
- * stands behind the last line end is left out, and that part has to be calculated again.
+ * one of the run, come once, and have cells that the caller's function takes. The cells can
+ * have other forms of CSV than the library writes, such as quotes that nothing asks for. Only
+ * what stands behind the last line end is left out, and that part has to be calculated again.
  * It is cut off the file, so that the next part stands at the end.
  *
  * @param const struct checkpoint_run *run
@@ -293,13 +318,13 @@ int checkpoint_has_part(const struct checkpoint *checkpoint, size_t part);
  * @param size_t cell_count
  *   How many there are, at most the run's max_cell_count.
  *
- * @return int
- *   0 when the part is in the file. 1 when it can't be written, or when it is refused:
- *   a pointer is NULL, the run doesn't have the part, it is given already, or its cells are
- *   too many or have a line break. A refused part changes nothing, and can be given again
- *   once it is right.
+ * @return enum checkpoint_part_status
+ *   CHECKPOINT_PART_WRITTEN, which is 0, when the part is in the file, and
+ *   CHECKPOINT_PART_NOT_WRITTEN when it can't be written. CHECKPOINT_PART_REFUSED when a pointer
+ *   is NULL, the run doesn't have the part, it is given already, or its cells are too many or
+ *   have a line break. A refused part changes nothing, and can be given again once it is right.
  */
-int checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count);
+enum checkpoint_part_status checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count);
 
 /**
  * Close the file and keep it, so that the run can go on. A file without a part is deleted, as

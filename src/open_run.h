@@ -58,11 +58,11 @@ struct checkpoint {
   size_t max_cell_count;
 
   /**
-   * The room for a line: the number of the part, and then its cells.
+   * The room for the fields of a line: the number of a part, and then its cells.
    *
-   * @var const char **line.
+   * @var const char **fields.
    */
-  const char **line;
+  const char **fields;
 
   /**
    * 1 when a part couldn't be written. A piece of it can be at the end of the file.
@@ -70,6 +70,40 @@ struct checkpoint {
    * @var int is_broken.
    */
   int is_broken;
+};
+
+/**
+ * What the reading of a file needs: the run, and where its parts go.
+ */
+struct checkpoint_reading {
+
+  /**
+   * The run, as the caller gave it.
+   *
+   * @var const struct checkpoint_run *run.
+   */
+  const struct checkpoint_run *run;
+
+  /**
+   * The open run, which marks each part that was read.
+   *
+   * @var struct checkpoint *checkpoint.
+   */
+  struct checkpoint *checkpoint;
+
+  /**
+   * The caller's function, which gets the cells.
+   *
+   * @var checkpoint_take_function take_part.
+   */
+  checkpoint_take_function take_part;
+
+  /**
+   * What it gets with them.
+   *
+   * @var void *context.
+   */
+  void *context;
 };
 
 /**
@@ -91,5 +125,18 @@ struct checkpoint* checkpoint_internal_prepare_run(const struct checkpoint_run *
  *   The run.
  */
 void checkpoint_internal_free_run(struct checkpoint *checkpoint);
+
+/**
+ * Read the parts of a run that was stopped, and hand each one to the caller.
+ *
+ * @param const struct checkpoint_reading *reading
+ *   The run, and where its parts go.
+ * @param const char *lines
+ *   The complete lines behind those of the values.
+ *
+ * @return int
+ *   0 on success; otherwise 1, with the reason logged.
+ */
+int checkpoint_internal_read_parts(const struct checkpoint_reading *reading, const char *lines);
 
 #endif // OPEN_RUN_H

@@ -176,7 +176,7 @@ static int go_on_twice(const struct cut_file *cut, const char *new_cell) {
   struct checkpoint *checkpoint = test_run_resume_wide(&parts);
   int wrong_count = compare_parts(checkpoint, &parts, expected);
   wrong_count += !test_files_are(cut->lines);
-  wrong_count += checkpoint_add(checkpoint, NEW_PART, &new_cell, 1);
+  wrong_count += (checkpoint_add(checkpoint, NEW_PART, &new_cell, 1) != CHECKPOINT_PART_WRITTEN);
   wrong_count += checkpoint_close(checkpoint);
 
   char new_cells[CELLS_SIZE];

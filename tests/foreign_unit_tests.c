@@ -268,10 +268,25 @@ static int check_cut_letter_of_a_name(void) {
   return test_files_report("checkpoint_resume()", wrong_count, WIDE_LINES, "a message cuts no letter of a name");
 }
 
+/**
+ * Check a file whose value is only the beginning of the run's one. With that taken for the same,
+ * a run would go on with the parts of another seed.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_shorter_value(void) {
+  static const char text[] = "seed: 7\n0,a,1\n";
+  const struct checkpoint_value value = {"seed", "77"};
+  int wrong_count = refuse_other_value(value, text, OTHER_RUN_MESSAGE "its 'seed' is '7', and not '77'.\n");
+  return test_files_report("checkpoint_resume()", wrong_count, text, "a shorter seed that is the beginning of the run's");
+}
+
 /** {@inheritdoc} */
 int run_foreign_unit_tests(void) {
   int failure_count = check_other_runs();
   failure_count += check_wrong_lines();
+  failure_count += check_shorter_value();
   failure_count += check_long_values();
   failure_count += check_cut_letters_of_a_value();
   failure_count += check_cut_letter_of_a_name();

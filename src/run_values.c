@@ -21,50 +21,86 @@
 #define CHECKPOINT_FIRST_CAPACITY 256
 
 /**
+ * Tell why a name can't stand in the file.
+ *
+ * @param const char *name
+ *   The name of a value.
+ *
+ * @return const char*
+ *   What is wrong with the value, for a message; NULL when the name is right.
+ */
+static const char* check_name(const char *name) {
+  if (st_is_empty(name)) {
+    return "has an empty name";
+  }
+
+  // The line of a part begins with a digit.
+  if (st_is_digit(name[0])) {
+    return "has a name that begins with a digit";
+  }
+  if (strchr(name, ':') != NULL) {
+    return "has a colon in its name";
+  }
+  if (strchr(name, '\n') != NULL) {
+    return "has a line break in its name";
+  }
+  return NULL;
+}
+
+/**
  * Tell why a value can't stand in the file.
  *
  * @param const struct checkpoint_value *value
  *   The value.
  *
  * @return const char*
- *   The reason; NULL when the value is right.
+ *   What is wrong with it, for a message; NULL when the value is right.
  */
 static const char* check_value(const struct checkpoint_value *value) {
-  if (value->name == NULL || value->text == NULL) {
-    return "a value of the run has no name or no text.";
+  if (value->name == NULL) {
+    return "has no name";
   }
-
-  // The line of a part begins with a digit.
-  if (st_is_empty(value->name) || st_is_digit(value->name[0])) {
-    return "the name of a value is empty or begins with a digit.";
+  if (value->text == NULL) {
+    return "has no text";
   }
-  if (strpbrk(value->name, ":\n") != NULL || strchr(value->text, '\n') != NULL) {
-    return "a value has a line break, or a colon in its name.";
+  if (strchr(value->text, '\n') != NULL) {
+    return "has a line break in its text";
   }
-  return NULL;
+  return check_name(value->name);
 }
 
 /**
- * Tell why the values of a run can't stand in the file.
+ * Check whether each value of a run can stand in the file.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ *
+ * @return int
+ *   0 when each one can; otherwise 1, with the reason of the first one logged.
+ */
+static int check_values(const struct checkpoint_run *run) {
+  for (size_t i = 0; i < run->value_count; i++) {
+    const char *wrong_thing = check_value(&run->values[i]);
+    if (wrong_thing != NULL) {
+      char reason[CHECKPOINT_MESSAGE_SIZE];
+      (void)snprintf(reason, sizeof(reason), "value %zu of the run %s.", i + 1, wrong_thing); // The room fits every reason.
+      checkpoint_internal_log_reason(reason);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Tell why a run is refused before its values are looked at.
  *
  * @param const struct checkpoint_run *run
  *   The run.
  *
  * @return const char*
- *   The first reason; NULL when each value is right.
+ *   The reason; NULL when all of it is there, and its numbers are right.
  */
-static const char* check_values(const struct checkpoint_run *run) {
-  for (size_t i = 0; i < run->value_count; i++) {
-    const char *reason = check_value(&run->values[i]);
-    if (reason != NULL) {
-      return reason;
-    }
-  }
-  return NULL;
-}
-
-/** {@inheritdoc} */
-const char* checkpoint_internal_check_run(const struct checkpoint_run *run) {
+static const char* check_fields(const struct checkpoint_run *run) {
   if (run == NULL || run->path == NULL) {
     return "there is no run, or it has no path.";
   }
@@ -78,6 +114,16 @@ const char* checkpoint_internal_check_run(const struct checkpoint_run *run) {
   // The line of a part has its number too.
   if (run->max_cell_count == SIZE_MAX) {
     return "a part has more cells than fit into the memory.";
+  }
+  return NULL;
+}
+
+/** {@inheritdoc} */
+int checkpoint_internal_check_run(const struct checkpoint_run *run) {
+  const char *reason = check_fields(run);
+  if (reason != NULL) {
+    checkpoint_internal_log_reason(reason);
+    return 1;
   }
   return check_values(run);
 }
@@ -137,7 +183,7 @@ static void log_other_text(const char *path, const struct checkpoint_value *valu
   char difference[CHECKPOINT_MESSAGE_SIZE];
 
   // The room is enough for a name and two texts of the greatest length.
-  (void)snprintf(difference, sizeof(difference), "is from another run: its '%s' is '%s', and not '%s'.", name, file_text, run_text);
+  (void)snprintf(difference, sizeof(difference), " is from another run: its '%s' is '%s', and not '%s'.", name, file_text, run_text);
   checkpoint_internal_log_about_file(path, difference);
 }
 
@@ -155,7 +201,7 @@ static void log_missing_value(const char *path, const struct checkpoint_value *v
   char difference[CHECKPOINT_MESSAGE_SIZE];
 
   // The room is enough for a name of the greatest length.
-  (void)snprintf(difference, sizeof(difference), "is from another run: it has no value '%s' at this place.", name);
+  (void)snprintf(difference, sizeof(difference), " is from another run: it has no value '%s' at this place.", name);
   checkpoint_internal_log_about_file(path, difference);
 }
 

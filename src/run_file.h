@@ -65,30 +65,20 @@ FILE* checkpoint_internal_create_file(const char *path, const char *text);
 FILE* checkpoint_internal_overwrite_file(const char *path, const char *text);
 
 /**
- * Read a file up to its last line end: what follows was cut off when the run was stopped.
- * After a power failure, the file can be longer than what reached the disk, and the rest
- * reads as zero bytes. They belong to what was cut off.
+ * Read an open file up to its last line end: what follows was cut off when the run was
+ * stopped. After a power failure, the file can be longer than what reached the disk, and the
+ * rest reads as zero bytes. They belong to what was cut off.
  *
+ * @param FILE *stream
+ *   The open file. It is read from its beginning, whatever stands at its path by now.
  * @param const char *path
- *   The path of the file.
- * @param int *error_number_out
- *   Receives the value of errno when the file can't be read, and otherwise 0.
+ *   Its path, for the message.
  *
  * @return char*
  *   The complete lines, which the caller frees; NULL when the file can't be read, or when
- *   anything else stands behind a zero byte. Nothing is logged.
+ *   anything else stands behind a zero byte, with the reason logged.
  */
-char* checkpoint_internal_read_lines(const char *path, int *error_number_out);
-
-/**
- * Log why checkpoint_internal_read_lines() gave nothing.
- *
- * @param const char *path
- *   The path of the file.
- * @param int error_number
- *   What it gave.
- */
-void checkpoint_internal_log_read_error(const char *path, int error_number);
+char* checkpoint_internal_read_lines(FILE *stream, const char *path);
 
 /**
  * Take away what stands behind the complete lines of a file.

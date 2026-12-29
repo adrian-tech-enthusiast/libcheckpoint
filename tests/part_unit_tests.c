@@ -24,11 +24,11 @@ static int check_new_file(void) {
   static const size_t parts[] = {3, 0, 4};
   struct checkpoint *checkpoint = test_run_start_wide();
   int failure_count = test_files_report("checkpoint_create()", checkpoint == NULL, WIDE_LINES, "the first lines are there at once");
-  int add_status = 0;
+  int missing_count = 0;
   for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
-    add_status += checkpoint_add(checkpoint, parts[i], cells[i], WIDE_CELL_LIMIT);
+    missing_count += (checkpoint_add(checkpoint, parts[i], cells[i], WIDE_CELL_LIMIT) != CHECKPOINT_PART_WRITTEN);
   }
-  failure_count += test_files_report("checkpoint_add()", add_status, WIDE_LINES THREE_PARTS, "each part is in the file before it is closed");
+  failure_count += test_files_report("checkpoint_add()", missing_count, WIDE_LINES THREE_PARTS, "each part is in the file before it is closed");
   int close_status = checkpoint_close(checkpoint);
   return failure_count + test_files_report("checkpoint_close()", close_status, WIDE_LINES THREE_PARTS, "the file of a run that isn't complete stays");
 }
@@ -88,7 +88,7 @@ static int check_added_cells(void) {
   for (size_t part = 0; part < WIDE_PART_COUNT; part++) {
     size_t cell_count = cell_cases[part].cell_count;
     const char *const *cells = (cell_count == 0) ? NULL : cell_cases[part].cells;
-    wrong_count += checkpoint_add(checkpoint, part, cells, cell_count);
+    wrong_count += (checkpoint_add(checkpoint, part, cells, cell_count) != CHECKPOINT_PART_WRITTEN);
   }
   wrong_count += checkpoint_close(checkpoint);
   return test_files_report("checkpoint_add()", wrong_count, CELL_CASES_TEXT, "quotes, commas, empty cells, a CR, another alphabet, and no cells");
@@ -114,6 +114,24 @@ static int check_taken_cells(void) {
 }
 
 /**
+ * Go on with a file whose cells have quotes that nothing asks for, as another program writes
+ * them. They come back without the quotes, and the line stays as it is.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_needless_quotes(void) {
+  static const char text[] = WIDE_LINES "2,\"0.25\",\"yes\"\n";
+  struct taken_parts parts = {.count = 0};
+  int wrong_count = test_files_write(text);
+  struct checkpoint *checkpoint = test_run_resume_wide(&parts);
+  wrong_count += (parts.count != 1);
+  wrong_count += (strcmp(parts.cells[2], "0.25|yes|") != 0);
+  wrong_count += checkpoint_close(checkpoint);
+  return test_files_report("checkpoint_resume()", wrong_count, text, "quotes that nothing asks for");
+}
+
+/**
  * Add a cell that is longer than the buffer of a stream.
  *
  * @return int
@@ -124,7 +142,7 @@ static int check_long_cell(void) {
   const char *const cells[] = {test_run_long_cell()};
   (void)snprintf(expected, sizeof(expected), WIDE_LINES "2,%s\n", cells[0]);
   struct checkpoint *checkpoint = test_run_start_wide();
-  int wrong_count = checkpoint_add(checkpoint, 2, cells, 1);
+  int wrong_count = (checkpoint_add(checkpoint, 2, cells, 1) != CHECKPOINT_PART_WRITTEN);
   wrong_count += !test_files_are(expected);
   wrong_count += checkpoint_close(checkpoint);
   return test_files_report("checkpoint_add()", wrong_count, expected, "a cell of 40,000 characters");
@@ -192,7 +210,7 @@ static int add_refused_parts(struct checkpoint *checkpoint) {
   int wrong_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     wrong_count += kept_messages_start();
-    wrong_count += (checkpoint_add(checkpoint, cases[i].part, cases[i].cells, cases[i].cell_count) != 1);
+    wrong_count += (checkpoint_add(checkpoint, cases[i].part, cases[i].cells, cases[i].cell_count) != CHECKPOINT_PART_REFUSED);
     wrong_count += !kept_messages_are_reasons(&cases[i].reason, 1);
   }
   return wrong_count;
@@ -212,8 +230,8 @@ static int check_refused_parts(void) {
   int failure_count = test_files_report("checkpoint_add()", wrong_count, WIDE_LINES "3,1\n", "six parts that are refused");
 
   // A part that was added by this program is given too.
-  wrong_count = checkpoint_add(checkpoint, 1, good_cells, WIDE_CELL_LIMIT);
-  wrong_count += (checkpoint_add(checkpoint, 1, good_cells, WIDE_CELL_LIMIT) != 1);
+  wrong_count = (checkpoint_add(checkpoint, 1, good_cells, WIDE_CELL_LIMIT) != CHECKPOINT_PART_WRITTEN);
+  wrong_count += (checkpoint_add(checkpoint, 1, good_cells, WIDE_CELL_LIMIT) != CHECKPOINT_PART_REFUSED);
   wrong_count += checkpoint_close(checkpoint);
   return failure_count + test_files_report("checkpoint_add()", wrong_count, WIDE_LINES "3,1\n1,1,2\n", "a part after a refused one, but only once");
 }
@@ -257,6 +275,7 @@ int run_part_unit_tests(void) {
   int failure_count = check_new_file();
   failure_count += check_added_cells();
   failure_count += check_taken_cells();
+  failure_count += check_needless_quotes();
   failure_count += check_long_cell();
   failure_count += check_refused_parts();
   failure_count += check_counts();

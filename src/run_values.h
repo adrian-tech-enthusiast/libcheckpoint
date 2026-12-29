@@ -9,15 +9,15 @@
 #include "../include/checkpoint.h"
 
 /**
- * Tell why a run is refused.
+ * Check whether a run can have a file.
  *
  * @param const struct checkpoint_run *run
  *   The run.
  *
- * @return const char*
- *   The reason; NULL when the run is right.
+ * @return int
+ *   0 when the run is right; otherwise 1, with the reason logged.
  */
-const char* checkpoint_internal_check_run(const struct checkpoint_run *run);
+int checkpoint_internal_check_run(const struct checkpoint_run *run);
 
 /**
  * Make the lines at the top of a file.

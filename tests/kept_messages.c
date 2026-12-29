@@ -46,17 +46,20 @@ int kept_messages_are_reasons(const char *const *reasons, size_t reason_count) {
 }
 
 /** {@inheritdoc} */
-int kept_messages_are_one_of(const char *const *reasons, size_t reason_count) {
+int kept_messages_are_one_of(const char *const *starts, size_t start_count) {
   const char *kept_text = logger_recorder_take(&recorder);
+  const char *line_end = strchr(kept_text, '\n');
+  int is_one_message = line_end != NULL && line_end[1] == '\0';
   int is_known = 0;
-  for (size_t i = 0; i < reason_count && is_known == 0; i++) {
+  for (size_t i = 0; i < start_count && is_known == 0; i++) {
     char expected[LIST_SIZE];
-    (void)snprintf(expected, sizeof(expected), MESSAGE_START "%s\n", reasons[i]); // Each reason is shorter.
-    is_known = (strcmp(kept_text, expected) == 0);
+    (void)snprintf(expected, sizeof(expected), MESSAGE_START "%s", starts[i]); // Each one is shorter.
+    size_t length = strlen(expected);
+    is_known = (strncmp(kept_text, expected, length) == 0);
   }
-  if (is_known == 0) {
+  if (is_one_message == 0 || is_known == 0) {
     printf("One message was expected, with a reason of the list. These came:\n%s", kept_text);
   }
   int stop_status = logger_recorder_stop(&recorder);
-  return is_known != 0 && stop_status == 0;
+  return is_one_message != 0 && is_known != 0 && stop_status == 0;
 }

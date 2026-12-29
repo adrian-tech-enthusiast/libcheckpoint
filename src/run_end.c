@@ -8,8 +8,6 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <filehelper.h>
-#include <logger.h>
-#include <strutils.h>
 #include "../include/checkpoint.h"
 #include "messages.h"
 #include "open_run.h"
@@ -32,10 +30,10 @@ static int find_own_file(const struct checkpoint *checkpoint) {
 
   // Somebody can have deleted the file by hand, and another run have started at its path.
   if (errno == 0) {
-    checkpoint_internal_log_about_file(checkpoint->path, "isn't the file of this run any more.");
+    checkpoint_internal_log_about_file(checkpoint->path, " isn't the file of this run any more.");
     return 1;
   }
-  checkpoint_internal_log_system_error("find", checkpoint->path, errno);
+  checkpoint_internal_log_system_error("cannot find ", checkpoint->path, errno);
   return 1;
 }
 
@@ -53,47 +51,62 @@ static int delete_own_file(const struct checkpoint *checkpoint) {
     return 1;
   }
   if (file_delete(checkpoint->path) != 0) {
-    checkpoint_internal_log_system_error("delete", checkpoint->path, errno);
+    checkpoint_internal_log_system_error("cannot delete ", checkpoint->path, errno);
     return 1;
   }
   return 0;
 }
 
 /**
+ * Close the stream of a run.
+ *
+ * @param struct checkpoint *checkpoint
+ *   The open file, which has no stream afterwards.
+ *
+ * @return int
+ *   0 on success; 1 when the file may miss something, with the reason in errno.
+ */
+static int close_stream(struct checkpoint *checkpoint) {
+  FILE *stream = checkpoint->stream;
+  checkpoint->stream = NULL;
+  return file_close(stream);
+}
+
+/**
  * Delete a file that nobody needs any more, and close it.
  *
- * @param const struct checkpoint *checkpoint
+ * @param struct checkpoint *checkpoint
  *   The open file.
  *
  * @return int
  *   What delete_own_file() gives.
  */
-static int delete_and_close(const struct checkpoint *checkpoint) {
+static int delete_and_close(struct checkpoint *checkpoint) {
   // The file goes while it is locked. After the close, it could be another program's.
   int status = delete_own_file(checkpoint);
-  (void)file_close(checkpoint->stream); // Nobody needs the parts any more.
+  (void)close_stream(checkpoint); // Nobody needs the parts any more.
   return status;
 }
 
 /**
  * Close the file of a run that goes on later.
  *
- * @param const struct checkpoint *checkpoint
+ * @param struct checkpoint *checkpoint
  *   The open file.
  *
  * @return int
  *   0 on success; 1 when a part may be lost, or the next start doesn't find the file. The
  *   reason is logged, now or when it broke.
  */
-static int close_kept_file(const struct checkpoint *checkpoint) {
+static int close_kept_file(struct checkpoint *checkpoint) {
   int find_status = find_own_file(checkpoint);
 
   // The stream remembers a write that failed earlier, so the status is 1 then too.
-  int close_status = file_close(checkpoint->stream);
+  int close_status = close_stream(checkpoint);
 
   // The first reason is enough. For a file that broke, checkpoint_add() has said it already.
   if (close_status != 0 && find_status == 0 && checkpoint->is_broken == 0) {
-    checkpoint_internal_log_system_error("write", checkpoint->path, errno);
+    checkpoint_internal_log_system_error("cannot write ", checkpoint->path, errno);
   }
   return (find_status != 0 || close_status != 0) ? 1 : 0;
 }
@@ -101,13 +114,13 @@ static int close_kept_file(const struct checkpoint *checkpoint) {
 /**
  * Close a file, and keep it when it has a part.
  *
- * @param const struct checkpoint *checkpoint
+ * @param struct checkpoint *checkpoint
  *   The open file.
  *
  * @return int
  *   What checkpoint_close() gives.
  */
-static int close_file(const struct checkpoint *checkpoint) {
+static int close_file(struct checkpoint *checkpoint) {
   if (checkpoint->written_count > 0) {
     return close_kept_file(checkpoint);
   }
@@ -146,10 +159,9 @@ static size_t count_missing_parts(const struct checkpoint *checkpoint) {
  *   How many are missing.
  */
 static void log_missing_parts(const struct checkpoint *checkpoint, size_t missing_count) {
-  char message[CHECKPOINT_MESSAGE_SIZE];
-  const char *shown_path = st_text_end(checkpoint->path, CHECKPOINT_PATH_LENGTH);
-  int length = snprintf(message, sizeof(message), "cannot finish '%s' with %zu of its %zu parts missing.", shown_path, missing_count, checkpoint->part_count);
-  logger_log_formatted(LOGGER_ERROR, "checkpoint", message, length);
+  char behind[CHECKPOINT_MESSAGE_SIZE];
+  (void)snprintf(behind, sizeof(behind), " with %zu of its %zu parts missing.", missing_count, checkpoint->part_count); // The room fits every number.
+  checkpoint_internal_log_failure("cannot finish ", checkpoint->path, behind);
 }
 
 /** {@inheritdoc} */

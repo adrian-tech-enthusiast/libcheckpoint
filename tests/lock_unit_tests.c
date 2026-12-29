@@ -31,9 +31,10 @@
 #define OTHER_TEXT SHORT_LINE "0,other\n2,other\n"
 
 /**
- * The message about a file that another program has.
+ * The messages about a file that somebody has already, and about one that has gone meanwhile.
  */
-#define IN_USE_MESSAGE MESSAGE_START "'" TEST_PATH "' is in use by another program.\n"
+#define IN_USE_MESSAGE MESSAGE_START "'" TEST_PATH "' is in use by this program or another one.\n"
+#define TAKEN_AWAY_MESSAGE MESSAGE_START "'" TEST_PATH "' was taken away while it was opened. Try again.\n"
 
 /**
  * The warning for a drive without locks.
@@ -146,15 +147,22 @@ struct first_start {
    * @var const char *later_text.
    */
   const char *later_text;
+
+  /**
+   * How often the start asks for a lock: once for each file that it has.
+   *
+   * @var size_t lock_count.
+   */
+  size_t lock_count;
 };
 
 /**
  * The three ways.
  */
 static const struct first_start first_starts[] = {
-  {"a run that goes on", test_run_resume_short, STOPPED_TEXT, STOPPED_TEXT, STOPPED_TEXT "0,b\n"},
-  {"a new run", create_run, NULL, SHORT_LINE, SHORT_LINE "0,b\n"},
-  {"a new run in the place of an earlier one", overwrite_run, STOPPED_TEXT, SHORT_LINE, SHORT_LINE "0,b\n"},
+  {"a run that goes on", test_run_resume_short, STOPPED_TEXT, STOPPED_TEXT, STOPPED_TEXT "0,b\n", 1},
+  {"a new run", create_run, NULL, SHORT_LINE, SHORT_LINE "0,b\n", 1},
+  {"a new run in the place of an earlier one", overwrite_run, STOPPED_TEXT, SHORT_LINE, SHORT_LINE "0,b\n", 2},
 };
 
 /**
@@ -176,7 +184,7 @@ static int complete_run(struct checkpoint *checkpoint) {
   int wrong_count = 0;
   for (size_t part = 0; part < SHORT_PART_COUNT; part++) {
     if (!checkpoint_has_part(checkpoint, part)) {
-      wrong_count += checkpoint_add(checkpoint, part, cells, 1);
+      wrong_count += (checkpoint_add(checkpoint, part, cells, 1) != CHECKPOINT_PART_WRITTEN);
     }
   }
   return wrong_count + checkpoint_finish(checkpoint);
@@ -198,7 +206,7 @@ static int check_second_start(const struct first_start *first) {
   struct checkpoint *checkpoint = first->open_run();
   wrong_count += refuse_all();
   wrong_count += !test_files_are(first->text);
-  wrong_count += checkpoint_add(checkpoint, 0, first_cells, 1);
+  wrong_count += (checkpoint_add(checkpoint, 0, first_cells, 1) != CHECKPOINT_PART_WRITTEN);
   wrong_count += checkpoint_close(checkpoint);
 
   struct checkpoint *next_checkpoint = test_run_resume_short();
@@ -211,7 +219,7 @@ static int check_second_start(const struct first_start *first) {
 }
 
 /**
- * Start a run on a drive that has no locks. It works, and warns once.
+ * Start a run on a drive that has no locks. It works, warns once, and asks for no lock twice.
  *
  * @param const struct first_start *first
  *   How the file is opened.
@@ -224,10 +232,11 @@ static int check_drive_without_locks(const struct first_start *first) {
   planned_calls_start((struct call_plan){.lock_number = 1, .lock_error = ENOLCK});
   wrong_count += kept_messages_start();
   struct checkpoint *checkpoint = first->open_run();
-  wrong_count += checkpoint_add(checkpoint, 0, first_cells, 1);
+  wrong_count += (checkpoint_add(checkpoint, 0, first_cells, 1) != CHECKPOINT_PART_WRITTEN);
   wrong_count += checkpoint_close(checkpoint);
   wrong_count += !kept_messages_are(NO_LOCK_MESSAGE);
-  (void)planned_calls_stop(); // Without locks, there is nothing to count.
+  struct call_report report = planned_calls_stop();
+  wrong_count += (report.lock_count != first->lock_count);
   return test_files_report("a drive without locks", wrong_count, first->later_text, first->name);
 }
 
@@ -240,7 +249,7 @@ static int check_drive_without_locks(const struct first_start *first) {
 static void hold_file(int descriptor) {
   static const char *const cells[] = {"a"};
   struct checkpoint *checkpoint = create_run();
-  int add_status = checkpoint_add(checkpoint, 1, cells, 1);
+  int add_status = (checkpoint_add(checkpoint, 1, cells, 1) != CHECKPOINT_PART_WRITTEN);
   ssize_t written_length = (add_status == 0) ? write(descriptor, "x", 1) : 0;
 
   // It must never return to the tests. Without the byte, they notice its end.
@@ -425,7 +434,7 @@ static int check_late_part(void) {
   struct call_report report = planned_calls_stop();
   wrong_count += (report.lock_count == 0);
   wrong_count += report.wrong_count;
-  wrong_count += checkpoint_add(checkpoint, 0, cells, 1);
+  wrong_count += (checkpoint_add(checkpoint, 0, cells, 1) != CHECKPOINT_PART_WRITTEN);
   wrong_count += checkpoint_close(checkpoint);
   return test_files_report("checkpoint_resume()", wrong_count, STOPPED_TEXT "2,late\n0,b\n", "another program adds a part just before the lock");
 }
@@ -504,11 +513,11 @@ static int check_late_locks(void) {
   static const char lock_error[] = MESSAGE_START "cannot lock '" TEST_PATH "': Input/output error.\n";
   static const char write_error[] = MESSAGE_START "cannot write '" TEST_PATH "': Input/output error.\n";
   static const struct lock_case cases[] = {
-    {"to go on: the other run ends", test_run_resume_short, {.lock_number = 1, .program = end_run}, IN_USE_MESSAGE, NULL},
-    {"to go on: another run begins", test_run_resume_short, {.lock_number = 1, .program = start_run}, IN_USE_MESSAGE, OTHER_TEXT},
-    {"to go on: the path leads to another drive", test_run_resume_short, {.lock_number = 1, .program = link_other_drive}, IN_USE_MESSAGE, ""},
-    {"a new run: the earlier one ends", overwrite_run, {.lock_number = 1, .program = end_run}, IN_USE_MESSAGE, NULL},
-    {"a new run: another one begins", overwrite_run, {.lock_number = 1, .program = start_run}, IN_USE_MESSAGE, OTHER_TEXT},
+    {"to go on: the other run ends", test_run_resume_short, {.lock_number = 1, .program = end_run}, TAKEN_AWAY_MESSAGE, NULL},
+    {"to go on: another run begins", test_run_resume_short, {.lock_number = 1, .program = start_run}, TAKEN_AWAY_MESSAGE, OTHER_TEXT},
+    {"to go on: the path leads to another drive", test_run_resume_short, {.lock_number = 1, .program = link_other_drive}, TAKEN_AWAY_MESSAGE, ""},
+    {"a new run: the earlier one ends", overwrite_run, {.lock_number = 1, .program = end_run}, TAKEN_AWAY_MESSAGE, NULL},
+    {"a new run: another one begins", overwrite_run, {.lock_number = 1, .program = start_run}, TAKEN_AWAY_MESSAGE, OTHER_TEXT},
     {"to go on: the lock fails", test_run_resume_short, {.lock_number = 1, .lock_error = EIO}, lock_error, STOPPED_TEXT},
     {"a new run: the lock fails", overwrite_run, {.lock_number = 1, .lock_error = EIO}, lock_error, STOPPED_TEXT},
     {"a new run: it doesn't get its name", overwrite_run, {.name_error = EIO}, write_error, STOPPED_TEXT},

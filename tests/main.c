@@ -12,8 +12,10 @@
 #include "end_unit_tests.h"
 #include "foreign_unit_tests.h"
 #include "lock_unit_tests.h"
+#include "long_path_unit_tests.h"
 #include "memory_unit_tests.h"
 #include "part_unit_tests.h"
+#include "race_unit_tests.h"
 #include "start_unit_tests.h"
 #include "stop_unit_tests.h"
 #include "test_files.h"
@@ -36,6 +38,8 @@ static int run_groups(void) {
     {"the starts", run_start_unit_tests},
     {"the ends", run_end_unit_tests},
     {"the locks", run_lock_unit_tests},
+    {"the programs in the middle of a call", run_race_unit_tests},
+    {"the messages with a long path", run_long_path_unit_tests},
     {"the runs with a stop", run_stop_unit_tests},
     {"the functions without memory", run_memory_unit_tests},
   };

@@ -8,6 +8,7 @@
  */
 #define _POSIX_C_SOURCE 200809L
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -16,6 +17,7 @@
 #include <test.h>
 #include "../include/checkpoint.h"
 #include "kept_messages.h"
+#include "planned_calls.h"
 #include "test_files.h"
 #include "test_run.h"
 #include "unreadable_unit_tests.h"
@@ -149,11 +151,53 @@ static int check_unwritable_file(void) {
   return test_files_report("four functions", wrong_count, WIDE_LINES THREE_PARTS, "a file that may not be written");
 }
 
+/**
+ * Count the parts of a device that gives zero bytes without an end. It is refused, and not read
+ * until the memory is gone.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_endless_device(void) {
+  size_t count = 99;
+  int wrong_count = kept_messages_start();
+  wrong_count += (checkpoint_count("/dev/zero", &count) != CHECKPOINT_FAILURE);
+  wrong_count += (count != 0);
+  wrong_count += !kept_messages_are(MESSAGE_START "cannot read '/dev/zero': File too large.\n");
+  return unit_test_report("checkpoint_count()", wrong_count == 0, "a device without an end");
+}
+
+/**
+ * Read a file whose stream can't go to the end or back.
+ *
+ * @param size_t seek_number
+ *   The call of fseek() that fails.
+ * @param const char *name
+ *   Which way it is.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_failed_seek(size_t seek_number, const char *name) {
+  size_t count = 99;
+  int wrong_count = test_files_write(WIDE_LINES THREE_PARTS);
+  planned_calls_start((struct call_plan){.seek_number = seek_number, .seek_error = EIO});
+  wrong_count += kept_messages_start();
+  wrong_count += (checkpoint_count(TEST_PATH, &count) != CHECKPOINT_FAILURE);
+  wrong_count += (count != 0);
+  wrong_count += !kept_messages_are(MESSAGE_START "cannot read '" TEST_PATH "': Input/output error.\n");
+  (void)planned_calls_stop(); // The message says that the plan was followed.
+  return test_files_report("checkpoint_count()", wrong_count, WIDE_LINES THREE_PARTS, name);
+}
+
 /** {@inheritdoc} */
 int run_unreadable_unit_tests(void) {
   int failure_count = check_missing_file();
   failure_count += check_folder_at_the_path();
   failure_count += check_unwritable_file();
   failure_count += check_zero_bytes();
+  failure_count += check_endless_device();
+  failure_count += check_failed_seek(2, "a file whose length can't be found out");
+  failure_count += check_failed_seek(3, "a file that can't be read from its beginning");
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
