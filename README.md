@@ -71,19 +71,19 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.2.2](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.2.2) or later | gives the memory, and lets your program replace where it comes from |
-| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [5.7.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v5.7.0) or later | reads the number of a part, puts the first lines together, and shortens a text for a message |
-| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.0.3](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.0.3) or later | gets the reason when a function fails |
-| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [3.5.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v3.5.0) or later | gives a new file its name when it is complete, and reads, opens, locks, closes and deletes it |
-| [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [4.1.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v4.1.0) or later | writes and reads the cells of a part |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.2.3](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.2.3) or later | gives the memory, and lets your program replace where it comes from |
+| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [5.7.1](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v5.7.1) or later | reads the number of a part, puts the first lines together, and shortens a text for a message |
+| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.1.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.1.0) or later | gets the reason when a function fails |
+| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [3.5.2](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v3.5.2) or later | gives a new file its name when it is complete, and reads, opens, locks, closes and deletes it |
+| [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [4.1.1](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v4.1.1) or later | writes and reads the cells of a part |
 
 The build also needs these two. `.github/build.sh` fetches them. A program that uses libcheckpoint
 doesn't need them:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.6.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.6.0) or later | is only a header, and the libraries above need it |
-| [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v2.2.0) or later | is compiled into libcsv, which reads its text with it |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.8.1](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.8.1) or later | is only a header, and the libraries above need it |
+| [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [2.2.1](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v2.2.1) or later | is compiled into libcsv, which reads its text with it |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest) and
 [libprng](https://github.com/adrian-tech-enthusiast/libprng), and `.github/build.sh` fetches them.
@@ -92,12 +92,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libcheckpoint/releases).
-Install the libraries above first. These commands then install version 3.0.0:
+Install the libraries above first. These commands then install version 3.0.1:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v3.0.0
+   VERSION=v3.0.1
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libcheckpoint/$VERSION/include/checkpoint.h -o /usr/local/include/checkpoint.h
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libcheckpoint/releases/download/$VERSION/libcheckpoint.so -o /usr/local/lib/libcheckpoint.so
    ```
