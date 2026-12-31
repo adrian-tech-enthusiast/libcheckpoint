@@ -75,6 +75,16 @@ void checkpoint_internal_log_about_file(const char *path, const char *behind);
 void checkpoint_internal_warn_about_file(const char *path, const char *behind);
 
 /**
+ * Warn that a file can't be locked, with the reason of the system. The run goes on.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param int error_number
+ *   The value of errno after the failure.
+ */
+void checkpoint_internal_warn_about_lock(const char *path, int error_number);
+
+/**
  * Log what can't be done with a file.
  *
  * @param const char *before

@@ -57,6 +57,11 @@
 #define NO_LOCK_MESSAGE "WARNING checkpoint: '" TEST_PATH "' has no lock, because its drive gives none. Another program that uses it isn't noticed.\n"
 
 /**
+ * The warning for a lock that fails for another reason.
+ */
+#define FAILED_LOCK_MESSAGE "WARNING checkpoint: cannot lock '" TEST_PATH "': Input/output error. The run goes on, and another program that uses the file isn't noticed.\n"
+
+/**
  * Opens the tests' run in one of the three ways.
  *
  * @return struct checkpoint*
@@ -234,7 +239,35 @@ static int check_second_start(const struct first_start *first) {
 }
 
 /**
- * Start a run on a drive that has no locks. It works, warns once, and asks for no lock twice.
+ * Start a run whose file gets no lock. It works, warns once, and asks for no lock twice.
+ *
+ * @param const struct first_start *first
+ *   How the file is opened.
+ * @param struct call_plan plan
+ *   Which lock fails, and why.
+ * @param const char *message
+ *   The warning.
+ * @param const char *subject
+ *   What the check is about.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_start_without_lock(const struct first_start *first, struct call_plan plan, const char *message, const char *subject) {
+  int wrong_count = write_files(NULL, first->earlier_text);
+  planned_calls_start(plan);
+  wrong_count += kept_messages_start();
+  struct checkpoint *checkpoint = first->open_run();
+  wrong_count += (checkpoint_add(checkpoint, 0, first_cells, 1) != CHECKPOINT_PART_WRITTEN);
+  wrong_count += checkpoint_close(checkpoint);
+  wrong_count += !kept_messages_are(message);
+  struct call_report report = planned_calls_stop();
+  wrong_count += (report.lock_count != first->lock_count);
+  return test_files_report(subject, wrong_count, first->later_text, first->name);
+}
+
+/**
+ * Start a run on a drive that has no locks.
  *
  * @param const struct first_start *first
  *   How the file is opened.
@@ -243,16 +276,23 @@ static int check_second_start(const struct first_start *first) {
  *   The number of failed checks.
  */
 static int check_drive_without_locks(const struct first_start *first) {
-  int wrong_count = write_files(NULL, first->earlier_text);
-  planned_calls_start((struct call_plan){.lock_number = 1, .lock_error = ENOLCK});
-  wrong_count += kept_messages_start();
-  struct checkpoint *checkpoint = first->open_run();
-  wrong_count += (checkpoint_add(checkpoint, 0, first_cells, 1) != CHECKPOINT_PART_WRITTEN);
-  wrong_count += checkpoint_close(checkpoint);
-  wrong_count += !kept_messages_are(NO_LOCK_MESSAGE);
-  struct call_report report = planned_calls_stop();
-  wrong_count += (report.lock_count != first->lock_count);
-  return test_files_report("a drive without locks", wrong_count, first->later_text, first->name);
+  const struct call_plan plan = {.lock_number = 1, .lock_error = ENOLCK};
+  return check_start_without_lock(first, plan, NO_LOCK_MESSAGE, "a drive without locks");
+}
+
+/**
+ * Start a new run whose file has its name, and then its lock fails. The warning has the reason of
+ * the system, and doesn't blame the drive.
+ *
+ * @param const struct first_start *first
+ *   How the file is opened. It isn't a run that goes on: that one is refused then.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_last_lock(const struct first_start *first) {
+  const struct call_plan plan = {.lock_number = first->lock_count, .lock_error = EIO};
+  return check_start_without_lock(first, plan, FAILED_LOCK_MESSAGE, "a lock that fails behind the name");
 }
 
 /**
@@ -396,14 +436,17 @@ static int end_run(void) {
 }
 
 /**
- * Start a new run in the other program: its file takes the place of the run's.
+ * Start a new run in the other program: its file takes the place of the run's. An error of an
+ * earlier call is left behind, which has nothing to do with it.
  *
  * @return int
  *   How many things were wrong.
  */
 static int start_run(void) {
   int wrong_count = (unlink(TEST_PATH) != 0); // The library has it open, so the next one is another file.
-  return wrong_count + test_files_write(OTHER_TEXT);
+  wrong_count += test_files_write(OTHER_TEXT);
+  errno = EIO;
+  return wrong_count;
 }
 
 /**
@@ -544,17 +587,61 @@ static int check_late_locks(void) {
   return failure_count;
 }
 
+/**
+ * Put a link that leads to itself in the place of the run's file. The system can't say then which
+ * file is there.
+ *
+ * @return int
+ *   How many things were wrong.
+ */
+static int link_to_itself(void) {
+  int wrong_count = (unlink(TEST_PATH) != 0);
+  return wrong_count + (symlink(TEST_PATH, TEST_PATH) != 0);
+}
+
+/**
+ * Open a run while the system can't say which file is at its path. The message has the reason of
+ * the system, and doesn't say that somebody has taken the file away.
+ *
+ * @param open_run_function open_run
+ *   How the run is opened. There is a file of an earlier one.
+ * @param const char *name
+ *   The name of the check.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_unknown_place(open_run_function open_run, const char *name) {
+  int wrong_count = write_files(NULL, STOPPED_TEXT);
+  planned_calls_start((struct call_plan){.lock_number = 1, .program = link_to_itself});
+  wrong_count += kept_messages_start();
+  wrong_count += (open_run() != NULL);
+  wrong_count += !kept_messages_are(MESSAGE_START "cannot find '" TEST_PATH "': Too many levels of symbolic links.\n");
+  struct call_report report = planned_calls_stop();
+  wrong_count += (report.lock_count != 1);
+  wrong_count += report.wrong_count;
+
+  // The link is still there. Without it, nothing is.
+  wrong_count += (unlink(TEST_PATH) != 0);
+  return test_files_report("the system can't say which file is there", wrong_count, NULL, name);
+}
+
 /** {@inheritdoc} */
 int run_lock_unit_tests(void) {
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(first_starts) / sizeof(first_starts[0]); i++) {
     failure_count += check_second_start(&first_starts[i]);
     failure_count += check_drive_without_locks(&first_starts[i]);
+    if (first_starts[i].open_run != test_run_resume_short) {
+      failure_count += check_last_lock(&first_starts[i]);
+    }
   }
   failure_count += check_other_program();
   failure_count += check_unfinished_file_in_use();
   failure_count += check_unfinished_file_of_a_stop();
   failure_count += check_late_locks();
+  failure_count += check_unknown_place(test_run_resume_short, "a run that goes on");
+  failure_count += check_unknown_place(overwrite_run, "a new run in the place of an earlier one");
   failure_count += check_late_part();
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

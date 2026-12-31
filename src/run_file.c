@@ -55,13 +55,19 @@ enum opening {
 };
 
 /**
- * Warn that a run goes on without a lock, as on some network drives.
+ * Warn that a run goes on without a lock, and say why.
  *
  * @param const char *path
  *   The path of its file.
+ * @param int error_number
+ *   The error of file_lock(). It is ENOLCK for a drive without locks, such as some network drives.
  */
-static void warn_without_lock(const char *path) {
-  checkpoint_internal_warn_about_file(path, " has no lock, because its drive gives none. Another program that uses it isn't noticed.");
+static void warn_without_lock(const char *path, int error_number) {
+  if (error_number == ENOLCK) {
+    checkpoint_internal_warn_about_file(path, " has no lock, because its drive gives none. Another program that uses it isn't noticed.");
+    return;
+  }
+  checkpoint_internal_warn_about_lock(path, error_number);
 }
 
 /**
@@ -72,6 +78,32 @@ static void warn_without_lock(const char *path) {
  */
 static void log_file_in_use(const char *path) {
   checkpoint_internal_log_about_file(path, " is in use by this program or another one.");
+}
+
+/**
+ * Make sure that a path still leads to its file, which is locked by now. Between the opening and
+ * the lock, another program can have finished with the file and taken it away. Its lock is gone
+ * then, but this isn't the run's file any more.
+ *
+ * @param FILE *stream
+ *   The open file.
+ * @param const char *path
+ *   Its path.
+ *
+ * @return int
+ *   0 when it does; otherwise 1, with the reason logged.
+ */
+static int check_place(FILE *stream, const char *path) {
+  errno = 0;
+  if (file_is_at(stream, path)) {
+    return 0;
+  }
+  if (errno == 0 || errno == ENOENT) {
+    checkpoint_internal_log_about_file(path, " was taken away while it was opened. Try again.");
+    return 1;
+  }
+  checkpoint_internal_log_system_error("cannot find ", path, errno);
+  return 1;
 }
 
 /**
@@ -97,14 +129,7 @@ static enum opening lock_file(FILE *stream, const char *path) {
     checkpoint_internal_log_system_error("cannot lock ", path, errno);
     return OPENING_FAILED;
   }
-
-  // Between the opening and the lock, another program can have finished with the file and taken
-  // it away. Its lock is gone then, but this isn't the run's file any more.
-  if (!file_is_at(stream, path)) {
-    checkpoint_internal_log_about_file(path, " was taken away while it was opened. Try again.");
-    return OPENING_FAILED;
-  }
-  return OPENING_LOCKED;
+  return (check_place(stream, path) == 0) ? OPENING_LOCKED : OPENING_FAILED;
 }
 
 /** {@inheritdoc} */
@@ -168,7 +193,7 @@ FILE* checkpoint_internal_open_stopped_file(const char *path) {
     checkpoint_internal_log_system_error("cannot open ", path, ENOENT);
   }
   if (opening == OPENING_WITHOUT_LOCK) {
-    warn_without_lock(path);
+    warn_without_lock(path, ENOLCK);
   }
   return stream;
 }
@@ -251,7 +276,7 @@ static FILE* finish_draft(struct file_draft *draft, const char *path) {
 
   // It has the lock of the draft, unless the drive gives none.
   if (file_lock(stream) != 0) {
-    warn_without_lock(path);
+    warn_without_lock(path, errno);
   }
   return stream;
 }

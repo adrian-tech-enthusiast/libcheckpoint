@@ -25,6 +25,11 @@
 #include <strutils.h>
 #include "messages.h"
 
+/**
+ * What a warning about a lock says behind the reason of the system.
+ */
+#define LOCK_WARNING_END ". The run goes on, and another program that uses the file isn't noticed."
+
 /** {@inheritdoc} */
 void checkpoint_internal_log_reason(const char *reason) {
   logger_log(LOGGER_ERROR, "checkpoint", reason);
@@ -59,6 +64,30 @@ void checkpoint_internal_warn_about_file(const char *path, const char *behind) {
   send_about_file(LOGGER_WARNING, "", path, behind);
 }
 
+/**
+ * Write the reason of the system for an error.
+ *
+ * @param int error_number
+ *   The error.
+ * @param char *reason
+ *   Receives the reason. It has CHECKPOINT_REASON_SIZE bytes.
+ */
+static void write_system_reason(int error_number, char *reason) {
+  errno = error_number;
+
+  // It gets no path, because the message has it in front of the reason already.
+  (void)file_error_text(NULL, reason, CHECKPOINT_REASON_SIZE); // A reason that is cut off still helps.
+}
+
+/** {@inheritdoc} */
+void checkpoint_internal_warn_about_lock(const char *path, int error_number) {
+  char reason[CHECKPOINT_REASON_SIZE];
+  write_system_reason(error_number, reason);
+  char behind[CHECKPOINT_REASON_SIZE + sizeof(": " LOCK_WARNING_END)];
+  (void)snprintf(behind, sizeof(behind), ": %s" LOCK_WARNING_END, reason); // The room fits every reason.
+  send_about_file(LOGGER_WARNING, "cannot lock ", path, behind);
+}
+
 /** {@inheritdoc} */
 void checkpoint_internal_log_failure(const char *before, const char *path, const char *behind) {
   send_about_file(LOGGER_ERROR, before, path, behind);
@@ -66,11 +95,8 @@ void checkpoint_internal_log_failure(const char *before, const char *path, const
 
 /** {@inheritdoc} */
 void checkpoint_internal_log_system_error(const char *before, const char *path, int error_number) {
-  char reason[CHECKPOINT_REASON_SIZE] = "";
-  errno = error_number;
-
-  // It gets no path, because the message has it in front of the reason already.
-  (void)file_error_text(NULL, reason, sizeof(reason)); // A reason that is cut off still helps.
+  char reason[CHECKPOINT_REASON_SIZE];
+  write_system_reason(error_number, reason);
   char behind[CHECKPOINT_REASON_SIZE + sizeof(": .")];
   (void)snprintf(behind, sizeof(behind), ": %s.", reason); // The room fits every reason.
   checkpoint_internal_log_failure(before, path, behind);
