@@ -39,6 +39,7 @@
 #include "stop_unit_tests.h"
 #include "thread_unit_tests.h"
 #include "unreadable_unit_tests.h"
+#include "version_3_unit_tests.h"
 
 /**
  * The groups, in the order in which they run. None may leave a block of memory, an open file or a
@@ -51,6 +52,7 @@ static const struct unit_test_group groups[] = {
   {"the parts that are collected", run_part_cells_unit_tests, "build"},
   {"the parts of numbers", run_part_numbers_unit_tests, "build"},
   {"the threads", run_thread_unit_tests, "build"},
+  {"the file of version 3", run_version_3_unit_tests, "build"},
   {"the files that were cut off", run_cut_unit_tests, "build"},
   {"the files of other runs", run_foreign_unit_tests, "build"},
   {"what can't be read", run_unreadable_unit_tests, "build"},
