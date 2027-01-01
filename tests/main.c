@@ -32,6 +32,7 @@
 #include "memory_unit_tests.h"
 #include "open_unit_tests.h"
 #include "part_cells_unit_tests.h"
+#include "part_numbers_unit_tests.h"
 #include "part_unit_tests.h"
 #include "race_unit_tests.h"
 #include "start_unit_tests.h"
@@ -48,6 +49,7 @@ static const struct unit_test_group groups[] = {
   {"the arguments", run_argument_unit_tests, "build"},
   {"the parts", run_part_unit_tests, "build"},
   {"the parts that are collected", run_part_cells_unit_tests, "build"},
+  {"the parts of numbers", run_part_numbers_unit_tests, "build"},
   {"the threads", run_thread_unit_tests, "build"},
   {"the files that were cut off", run_cut_unit_tests, "build"},
   {"the files of other runs", run_foreign_unit_tests, "build"},

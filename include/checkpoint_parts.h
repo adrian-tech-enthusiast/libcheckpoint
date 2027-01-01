@@ -71,8 +71,8 @@ bool checkpoint_has_part(const struct checkpoint *checkpoint, size_t part);
 enum checkpoint_status checkpoint_find_missing_parts(const struct checkpoint *checkpoint, size_t *parts_out, size_t room, size_t *part_count_out);
 
 /**
- * Add a finished part whose cells are texts already, and hand it to the system at once. For
- * numbers, checkpoint_part_start() below is the shorter way.
+ * Add a finished part whose cells are texts already, and hand it to the system at once. For numbers
+ * alone, checkpoint_add_doubles() is the shorter way, and checkpoint_part_start() for both.
  *
  * Several threads may add parts at the same time. Each line comes whole, in the order of the calls.
  *
@@ -232,5 +232,51 @@ void checkpoint_part_add_double(struct checkpoint_part *part, double value);
  *   both, the part isn't given, and can be started again.
  */
 enum checkpoint_status checkpoint_part_finish(struct checkpoint_part *part, struct checkpoint_error *error);
+
+/**
+ * Add a finished part that has numbers alone, and hand it to the system at once.
+ *
+ * Each number is written as checkpoint_part_add_double() writes it. checkpoint_read_doubles() reads
+ * the part back. Everything else is as for checkpoint_add().
+ *
+ * @param struct checkpoint *checkpoint
+ *   The open file.
+ * @param size_t part
+ *   The part's number, below the run's part_count.
+ * @param const double *values
+ *   Its numbers. It can be NULL when there are none.
+ * @param size_t value_count
+ *   How many there are, at most the run's max_cell_count.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of a refusal. It may be NULL.
+ *
+ * @return enum checkpoint_status
+ *   The answer of checkpoint_add(). CHECKPOINT_NOT_FINITE for a NaN or an infinity, and
+ *   CHECKPOINT_NO_MEMORY: with both, the part isn't given, and can be added again.
+ */
+enum checkpoint_status checkpoint_add_doubles(struct checkpoint *checkpoint, size_t part, const double *values, size_t value_count, struct checkpoint_error *error);
+
+/**
+ * Read the cells of a part that has numbers alone. Its answer is the one that a
+ * checkpoint_take_function gives:
+ *
+ *   return checkpoint_read_doubles(cells, cell_count, results[part].values, 3);
+ *
+ * @param const char *const *cells
+ *   The cells of the part. It can be NULL when there are none.
+ * @param size_t cell_count
+ *   How many there are.
+ * @param double *values_out
+ *   Receives the numbers, with the same bits as those that checkpoint_add_doubles() got. After
+ *   every answer but CHECKPOINT_OK, the array is as it was. It can be NULL when value_count is 0.
+ * @param size_t value_count
+ *   How many numbers the part has to have.
+ *
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK, or CHECKPOINT_WRONG_FORM when there are more or fewer cells than value_count, or
+ *   one of them is no number that str_parse_double() of libstr reads. CHECKPOINT_BAD_ARGUMENT when
+ *   an array is missing.
+ */
+enum checkpoint_status checkpoint_read_doubles(const char *const *cells, size_t cell_count, double *values_out, size_t value_count);
 
 #endif // CHECKPOINT_PARTS_H
