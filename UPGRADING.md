@@ -38,6 +38,10 @@ A lock of your program around `checkpoint_add()` isn't needed any more: the libr
 own. And `checkpoint_find_missing_parts()` lists what is left to calculate, in place of a loop over
 `checkpoint_has_part()`.
 
+A part with numbers needs no texts of your own any more: `checkpoint_part_start()`,
+`checkpoint_part_add_double()` and `checkpoint_part_finish()` write the same line as
+`checkpoint_add()` with the texts of `str_write_double()`.
+
 Each refusal has a status now. So a program can tell a file that is in use (`CHECKPOINT_IN_USE`)
 from one of another run (`CHECKPOINT_OTHER_RUN`), or a run that misses parts
 (`CHECKPOINT_INCOMPLETE`) from a file that can't be deleted (`CHECKPOINT_WRITE_FAILED`).

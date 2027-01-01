@@ -48,8 +48,8 @@
  *   killed.
  *
  * What stays with the caller:
- * - What a part is, and what its cells mean. A number comes back with the same bits when it is
- *   written with 17 digits, as str_write_double() of libstr does it.
+ * - What a part is, and what its cells mean. A number comes back with the same bits when
+ *   checkpoint_part_add_double() writes it and str_parse_double() of libstr reads it.
  * - The path. It has to lead to the run's file until checkpoint_close() or checkpoint_finish().
  *   Both give CHECKPOINT_REPLACED when somebody has deleted, moved or replaced the file, and leave
  *   alone what stands there. So a program with a relative path doesn't change its folder

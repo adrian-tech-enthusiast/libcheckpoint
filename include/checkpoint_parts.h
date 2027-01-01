@@ -17,11 +17,11 @@
  * @file checkpoint_parts.h
  * @brief The parts of a run: which ones are given, and how a new one comes into the file.
  *
- * A part is given when it was in the file, or was given to checkpoint_add(). So a part counts as
- * given also when its line couldn't be written: the caller has it, and only the file misses it.
+ * A part is given when it was in the file, or was added below. So a part counts as given also when
+ * its line couldn't be written: the caller has it, and only the file misses it.
  *
  * Several threads may call these functions with the same run at the same time. Each call waits
- * until the one before has ended.
+ * until the one before has ended. Only a struct checkpoint_part belongs to one thread.
  */
 
 #ifndef CHECKPOINT_PARTS_H
@@ -71,7 +71,8 @@ bool checkpoint_has_part(const struct checkpoint *checkpoint, size_t part);
 enum checkpoint_status checkpoint_find_missing_parts(const struct checkpoint *checkpoint, size_t *parts_out, size_t room, size_t *part_count_out);
 
 /**
- * Add a finished part, and hand it to the system at once.
+ * Add a finished part whose cells are texts already, and hand it to the system at once. For
+ * numbers, checkpoint_part_start() below is the shorter way.
  *
  * Several threads may add parts at the same time. Each line comes whole, in the order of the calls.
  *
@@ -103,5 +104,133 @@ enum checkpoint_status checkpoint_find_missing_parts(const struct checkpoint *ch
  *   break. A refused part changes nothing, and can be given again once it is right.
  */
 enum checkpoint_status checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count, struct checkpoint_error *error);
+
+/**
+ * A finished part whose cells are collected one by one. checkpoint_part_start() makes one, and
+ * checkpoint_part_finish() adds it to the run and frees its memory.
+ *
+ * Only the functions below read or change its fields. A part of zeros was never started, and a
+ * finished one is like it: no cell goes into it, and checkpoint_part_finish() gives
+ * CHECKPOINT_BAD_ARGUMENT. It is used by its variable alone: a copy doesn't know what the other one
+ * has.
+ */
+struct checkpoint_part {
+
+  /**
+   * The open file. NULL when the part wasn't started.
+   *
+   * @var struct checkpoint *checkpoint.
+   */
+  struct checkpoint *checkpoint;
+
+  /**
+   * The part's number.
+   *
+   * @var size_t number.
+   */
+  size_t number;
+
+  /**
+   * The texts of its cells, in a buffer of libstr.
+   *
+   * @var struct str_buffer *cells.
+   */
+  struct str_buffer *cells;
+
+  /**
+   * How many cells there are.
+   *
+   * @var size_t cell_count.
+   */
+  size_t cell_count;
+
+  /**
+   * CHECKPOINT_OK, or the status of the first cell that was refused.
+   *
+   * @var enum checkpoint_status status.
+   */
+  enum checkpoint_status status;
+
+  /**
+   * Why that cell was refused; NULL when none was.
+   *
+   * @var const char *refusal.
+   */
+  const char *refusal;
+};
+
+/**
+ * Start a finished part, whose cells follow one by one:
+ *
+ *   struct checkpoint_part part = checkpoint_part_start(checkpoint, 7);
+ *   checkpoint_part_add_text(&part, "north");
+ *   checkpoint_part_add_double(&part, 0.25);
+ *   enum checkpoint_status status = checkpoint_part_finish(&part, &error);
+ *
+ * Nothing is asked after each cell: checkpoint_part_finish() says once how all of it went. Until
+ * then the file doesn't change, and other threads can add their parts. Each part that is started
+ * has to be finished, before the run is closed: it has memory of its own.
+ *
+ * @param struct checkpoint *checkpoint
+ *   The open file. With NULL, the part isn't started, and its finish says so.
+ * @param size_t number
+ *   The part's number, below the run's part_count.
+ *
+ * @return struct checkpoint_part
+ *   The part, without a cell.
+ */
+struct checkpoint_part checkpoint_part_start(struct checkpoint *checkpoint, size_t number);
+
+/**
+ * Add a cell with a text.
+ *
+ * @param struct checkpoint_part *part
+ *   The part. With NULL, nothing happens.
+ * @param const char *text
+ *   The text, which is copied. NULL and a line break are refused: the part takes no more cells
+ *   then, and its finish gives CHECKPOINT_BAD_ARGUMENT.
+ */
+void checkpoint_part_add_text(struct checkpoint_part *part, const char *text);
+
+/**
+ * Add a cell with a count, in decimal digits.
+ *
+ * @param struct checkpoint_part *part
+ *   The part. With NULL, nothing happens.
+ * @param size_t number
+ *   The count.
+ */
+void checkpoint_part_add_size(struct checkpoint_part *part, size_t number);
+
+/**
+ * Add a cell with a number, written so that it comes back with the same bits. The text is that of
+ * str_write_double() of libstr, such as 0.10000000000000001, in every language, and
+ * str_parse_double() reads it.
+ *
+ * @param struct checkpoint_part *part
+ *   The part. With NULL, nothing happens.
+ * @param double value
+ *   The number. NaN and an infinity are refused: the part takes no more cells then, and its finish
+ *   gives CHECKPOINT_NOT_FINITE.
+ */
+void checkpoint_part_add_double(struct checkpoint_part *part, double value);
+
+/**
+ * Finish a part: add it to the run with all of its cells, as checkpoint_add() does, and free its
+ * memory.
+ *
+ * @param struct checkpoint_part *part
+ *   The part. Afterwards it is like one that was never started, whatever the answer is.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of a refusal. It may be NULL. When several cells were refused, it is about
+ *   the first one.
+ *
+ * @return enum checkpoint_status
+ *   The answer of checkpoint_add(). CHECKPOINT_BAD_ARGUMENT also for a cell that was refused, for
+ *   NULL, and for a part that was never started or is finished already. CHECKPOINT_NOT_FINITE for
+ *   a number that isn't finite, and CHECKPOINT_NO_MEMORY when there was no room for the cells. With
+ *   both, the part isn't given, and can be started again.
+ */
+enum checkpoint_status checkpoint_part_finish(struct checkpoint_part *part, struct checkpoint_error *error);
 
 #endif // CHECKPOINT_PARTS_H

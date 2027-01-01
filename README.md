@@ -177,11 +177,10 @@ static double calculate_sum(size_t part) {
 // calculation goes on, and only the file misses the part. A part that is refused is a mistake
 // in this program, and checkpoint_finish() would say that it is missing.
 static void add_sum(struct checkpoint *checkpoint, size_t part, double sum) {
-  char number[STR_DOUBLE_TEXT_SIZE];
-  str_write_double(sum, number);
-  const char *const cells[] = {number};
+  struct checkpoint_part new_part = checkpoint_part_start(checkpoint, part);
+  checkpoint_part_add_double(&new_part, sum);
   struct checkpoint_error error;
-  if (checkpoint_add(checkpoint, part, cells, 1, &error) != CHECKPOINT_OK) {
+  if (checkpoint_part_finish(&new_part, &error) != CHECKPOINT_OK) {
     print_error(&error);
   }
 }
@@ -195,7 +194,7 @@ static size_t calculate_parts(struct checkpoint *checkpoint, size_t most_parts, 
     return PART_COUNT;
   }
 
-  // Several threads can do this loop together: checkpoint_add() lets one at a time write.
+  // Several threads can do this loop together: one part at a time is written.
   size_t count = (missing_count < most_parts) ? missing_count : most_parts;
   for (size_t i = 0; i < count; i++) {
     size_t part = parts[i];
@@ -269,10 +268,9 @@ The sum is 1.644933942.
 - **Name everything that the results depend on:** the settings, the seed, the
   version of the program. The library can only refuse a run whose values are
   different. A long one, such as an input file, is given as its checksum.
-- **A number comes back with the same bits** when `str_write_double()` writes it and
-  `str_parse_double()` reads it, as in the example. Both are functions of
-  [libstr](https://github.com/adrian-tech-enthusiast/libstr). `printf()` with `%.17g` or `%a` does
-  the same, but it uses the comma of the language that a program sets with `setlocale()`.
+- **A number comes back with the same bits** when `checkpoint_part_add_double()` writes it and
+  `str_parse_double()` of [libstr](https://github.com/adrian-tech-enthusiast/libstr) reads it, as in
+  the example. NaN and an infinity are refused.
 - **Several threads can calculate and add parts.** `checkpoint_find_missing_parts()` gives the list
   of what is left, so each thread gets its own parts from it. `checkpoint_add()` needs no lock of
   your program, and neither does `checkpoint_has_part()`. Only the calls that open the run, close it
@@ -332,7 +330,12 @@ which may be NULL.
 | **[`checkpoint_parts.h`](include/checkpoint_parts.h)** | |
 | `bool checkpoint_has_part(checkpoint, part)` | Tells whether a part was in the file, or was given to `checkpoint_add()`. |
 | `enum checkpoint_status checkpoint_find_missing_parts(checkpoint, parts_out, room, part_count_out)` | Lists the parts that aren't given yet; `CHECKPOINT_NO_ROOM` when the array is too small for them. |
-| `enum checkpoint_status checkpoint_add(checkpoint, part, cells, cell_count, error)` | Adds a finished part. |
+| `enum checkpoint_status checkpoint_add(checkpoint, part, cells, cell_count, error)` | Adds a finished part whose cells are texts already. |
+| `struct checkpoint_part checkpoint_part_start(checkpoint, number)` | Starts a finished part whose cells follow one by one. |
+| `void checkpoint_part_add_text(&part, text)` | Adds a cell with a text. |
+| `void checkpoint_part_add_size(&part, number)` | Adds a cell with a count. |
+| `void checkpoint_part_add_double(&part, value)` | Adds a cell with a number that comes back with the same bits. |
+| `enum checkpoint_status checkpoint_part_finish(&part, error)` | Adds the part to the run, and says how all of its calls went. |
 | **[`checkpoint_status_codes.h`](include/checkpoint_status_codes.h)** | |
 | `const char* checkpoint_status_text(status)` | Gives a sentence for a status. |
 | `void checkpoint_error_text(error, path, text_out)` | Writes the whole sentence of an error, with the path and the line, into `CHECKPOINT_ERROR_TEXT_SIZE` bytes. |
@@ -354,6 +357,7 @@ for the library itself:
 | `run_file.c` | has the file of a run: starts it, opens it so that no other program has it, reads its complete lines, and cuts off the piece behind them |
 | `parts.c` | has the line of a part: checks its cells, writes it, reads it again, and counts the lines. It knows nothing about the run |
 | `open_run.c` | has the open run: its memory, which parts it has, how those of the file are read, and how a new one comes into it. Only this file marks a part as given |
+| `part_cells.c` | collects the cells of one part, whatever they are, and adds the part when it is complete |
 | `run_start.c` | begins a run: counts the parts of a file, starts a new one, or goes on with one that was stopped |
 | `run_end.c` | ends a run: its file stays, so that the run can go on, or is deleted |
 

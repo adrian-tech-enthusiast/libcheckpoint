@@ -120,13 +120,13 @@ enum checkpoint_status checkpoint_internal_prepare_run(const struct checkpoint_r
  *
  * @param const struct checkpoint *checkpoint
  *   The open run.
- * @param const struct checkpoint_part *part
+ * @param const struct checkpoint_cells *part
  *   The part.
  *
  * @return const char*
  *   What is wrong with its line, for a sentence; NULL when the part is right.
  */
-static const char* check_read_part(const struct checkpoint *checkpoint, const struct checkpoint_part *part) {
+static const char* check_read_part(const struct checkpoint *checkpoint, const struct checkpoint_cells *part) {
   if (part->number >= checkpoint->part_count) {
     return "has a part that the run doesn't have";
   }
@@ -144,7 +144,7 @@ static const char* check_read_part(const struct checkpoint *checkpoint, const st
  *
  * @param const struct checkpoint_reading *reading
  *   The run, and where its parts go.
- * @param const struct checkpoint_part *part
+ * @param const struct checkpoint_cells *part
  *   The part.
  * @param size_t line
  *   The number of its line.
@@ -155,7 +155,7 @@ static const char* check_read_part(const struct checkpoint *checkpoint, const st
  *   CHECKPOINT_OK when the caller has taken the part, CHECKPOINT_WRONG_FORM, or
  *   CHECKPOINT_CALLBACK_FAILED.
  */
-static enum checkpoint_status hand_over_part(const struct checkpoint_reading *reading, const struct checkpoint_part *part, size_t line, struct checkpoint_error *error) {
+static enum checkpoint_status hand_over_part(const struct checkpoint_reading *reading, const struct checkpoint_cells *part, size_t line, struct checkpoint_error *error) {
   struct checkpoint *checkpoint = reading->checkpoint;
   const char *wrong_thing = check_read_part(checkpoint, part);
   if (wrong_thing != NULL) {
@@ -177,7 +177,7 @@ enum checkpoint_status checkpoint_internal_read_parts(const struct checkpoint_re
   while (line.text[0] != '\0') {
     line.number++;
     line.length = strcspn(line.text, "\n");
-    struct checkpoint_part part;
+    struct checkpoint_cells part;
     struct csv_record *record = NULL;
     enum checkpoint_status status = checkpoint_internal_read_part(&line, &part, &record, error);
     if (status == CHECKPOINT_OK) {
@@ -265,13 +265,13 @@ enum checkpoint_status checkpoint_find_missing_parts(const struct checkpoint *ch
  *
  * @param const struct checkpoint *checkpoint
  *   The open run.
- * @param const struct checkpoint_part *part
+ * @param const struct checkpoint_cells *part
  *   The part.
  *
  * @return const char*
  *   The reason; NULL when the part is right.
  */
-static const char* check_new_part(const struct checkpoint *checkpoint, const struct checkpoint_part *part) {
+static const char* check_new_part(const struct checkpoint *checkpoint, const struct checkpoint_cells *part) {
   if (part->number >= checkpoint->part_count) {
     return "the run doesn't have the part that was added";
   }
@@ -289,7 +289,7 @@ static const char* check_new_part(const struct checkpoint *checkpoint, const str
  *
  * @param struct checkpoint *checkpoint
  *   The open run, whose lock the caller has.
- * @param const struct checkpoint_part *part
+ * @param const struct checkpoint_cells *part
  *   The part.
  * @param struct checkpoint_error *error
  *   Receives the reason of a refusal. It may be NULL.
@@ -297,7 +297,7 @@ static const char* check_new_part(const struct checkpoint *checkpoint, const str
  * @return enum checkpoint_status
  *   The answer of checkpoint_add().
  */
-static enum checkpoint_status add_part(struct checkpoint *checkpoint, const struct checkpoint_part *part, struct checkpoint_error *error) {
+static enum checkpoint_status add_part(struct checkpoint *checkpoint, const struct checkpoint_cells *part, struct checkpoint_error *error) {
   const char *refusal = check_new_part(checkpoint, part);
   if (refusal != NULL) {
     return checkpoint_internal_refuse(error, CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, refusal);
@@ -319,7 +319,7 @@ enum checkpoint_status checkpoint_add(struct checkpoint *checkpoint, size_t part
   if (checkpoint == NULL) {
     return checkpoint_internal_refuse(error, CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, "checkpoint_add() needs an open file");
   }
-  const struct checkpoint_part new_part = {.number = part, .cells = cells, .cell_count = cell_count};
+  const struct checkpoint_cells new_part = {.number = part, .cells = cells, .cell_count = cell_count};
   (void)mtx_lock(checkpoint->lock); // A lock that is there can't be refused.
   enum checkpoint_status status = add_part(checkpoint, &new_part, error);
   (void)mtx_unlock(checkpoint->lock); // This thread has it.
