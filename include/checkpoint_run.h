@@ -179,6 +179,9 @@ enum checkpoint_count_status checkpoint_count(const char *path, size_t *part_cou
  * power failure, leaves no file, or one that can be read. A symbolic link that leads to no file is
  * replaced.
  *
+ * A folder that the system can't write to the disk doesn't stop the run. A power failure can then
+ * still take the new file away, with its parts.
+ *
  * @param const struct checkpoint_run *run
  *   The run. It isn't needed any more after the call.
  * @param struct checkpoint_error *error
@@ -201,6 +204,9 @@ struct checkpoint* checkpoint_create(const struct checkpoint_run *run, struct ch
  * The earlier file stays as it is until the new one gets its name, with its first lines on the
  * disk. So a stop at any moment, also a power failure, leaves one of the two. The new file has the
  * permissions of the earlier one.
+ *
+ * A folder that the system can't write to the disk doesn't stop the run. A power failure can then
+ * still bring back the earlier file in place of the new one.
  *
  * A symbolic link at the path is replaced, and the file behind it stays as it was.
  *

@@ -44,7 +44,8 @@ struct call_plan {
   other_program_function lock_program;
 
   /**
-   * What file_update_locked() answers, without a file. With FILE_OK, it opens the file.
+   * What file_update_locked() answers for a file that is there, and then it opens none. With
+   * FILE_OK, it opens the file.
    *
    * @var enum file_status lock_status.
    */

@@ -43,6 +43,8 @@ from one of another run (`CHECKPOINT_OTHER_RUN`), or a run that misses parts
   do the same, log the sentence of this refusal, and call again with `CHECKPOINT_LOCK_OPTIONAL`.
 - **After a failure, `checkpoint_count()` sets the number to `SIZE_MAX`,** and no longer to 0, which
   is also the number of a file without parts.
+- **A new file begins the run as soon as it has its name.** When the system couldn't write the
+  folder to the disk then, version 3 refused the run, although the earlier file was gone.
 - **A reason of an earlier part comes back.** After a part that couldn't be written, each later
   `checkpoint_add()` and `checkpoint_close()` give its reason once more. Version 3 logged it once.
 - **A device is refused.** With `/dev/null` as its path, a run found a file without parts.
@@ -53,6 +55,7 @@ These sentences have changed, for a program that compares them:
 
 | What happened | Version 3 | Version 4 |
 |---|---|---|
+| the drive gives no locks | `'run.txt' has no lock, because its drive gives none. Another program that uses it isn't noticed.` | `'run.txt' can't be locked, because its drive gives no locks. Another program that uses it isn't noticed.` |
 | the path is a pipe | `cannot read 'run.txt': Illegal seek.` | `cannot open 'run.txt': Invalid argument.` |
 | the path is `/dev/zero` | `cannot read '/dev/zero': File too large.` | `cannot open '/dev/zero': Invalid argument.` |
 | the system refuses a lock for another reason than a lock of somebody else | `cannot lock 'run.txt': ...` | `cannot open 'run.txt': ...` |

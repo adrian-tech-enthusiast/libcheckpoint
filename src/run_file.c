@@ -50,7 +50,7 @@ static enum checkpoint_status refuse_file_in_use(struct checkpoint_error *error)
  *   CHECKPOINT_NO_LOCKS.
  */
 static enum checkpoint_status refuse_without_lock(struct checkpoint_error *error) {
-  return checkpoint_internal_refuse(error, CHECKPOINT_NO_LOCKS, CHECKPOINT_STEP_CHECK, "has no lock, because its drive gives none. Another program that uses it isn't noticed");
+  return checkpoint_internal_refuse(error, CHECKPOINT_NO_LOCKS, CHECKPOINT_STEP_CHECK, "can't be locked, because its drive gives no locks. Another program that uses it isn't noticed");
 }
 
 /**
@@ -201,12 +201,11 @@ static enum checkpoint_status finish_draft(struct file_draft **draft, FILE **str
   // With the name, the lines are on the disk: a power failure leaves no empty file.
   int system_error = 0;
   enum file_status status = file_draft_finish_open(draft, FILE_SYNCED, stream_out, &system_error);
-  if (status == FILE_OK) {
+
+  // A file whose folder isn't on the disk has its name already, and the earlier one is gone. So
+  // the run begins.
+  if (status == FILE_OK || status == FILE_NAME_NOT_SYNCED) {
     return CHECKPOINT_OK;
-  }
-  if (status == FILE_NAME_NOT_SYNCED) {
-    (void)file_close(*stream_out, NULL); // Its lines are on the disk.
-    *stream_out = NULL;
   }
   return checkpoint_internal_refuse_system(error, CHECKPOINT_WRITE_FAILED, CHECKPOINT_STEP_WRITE, status, system_error);
 }

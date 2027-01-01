@@ -321,11 +321,15 @@ static enum file_status answer_as_planned(enum file_status status, int system_er
 enum file_status __wrap_file_update_locked(const char *path, FILE **stream_out, int *system_error_out) {
   current_report.lock_count++;
   run_program(current_plan.lock_program);
-  if (current_plan.lock_status != FILE_OK) {
+  enum file_status status = __real_file_update_locked(path, stream_out, system_error_out);
+
+  // A file that isn't there can't be refused for its lock.
+  if (status == FILE_OK && current_plan.lock_status != FILE_OK) {
+    enum file_status close_status = __real_file_close(*stream_out, NULL);
+    current_report.wrong_count += (close_status != FILE_OK);
     *stream_out = NULL;
     return answer_as_planned(current_plan.lock_status, current_plan.lock_error, system_error_out);
   }
-  enum file_status status = __real_file_update_locked(path, stream_out, system_error_out);
 
   // The other program starts a run too, which looks for a file itself.
   other_program_function program = current_plan.look_program;

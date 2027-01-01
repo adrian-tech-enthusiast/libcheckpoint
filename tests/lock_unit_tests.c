@@ -53,7 +53,7 @@
  */
 static const struct expected_error in_use = {CHECKPOINT_IN_USE, CHECKPOINT_STEP_CHECK, 0, 0, "'" TEST_PATH "' is in use by this program or another one."};
 static const struct expected_error taken_away = {CHECKPOINT_REPLACED, CHECKPOINT_STEP_CHECK, 0, 0, "'" TEST_PATH "' was taken away while it was opened. Try again."};
-static const struct expected_error no_locks = {CHECKPOINT_NO_LOCKS, CHECKPOINT_STEP_CHECK, 0, 0, "'" TEST_PATH "' has no lock, because its drive gives none. Another program that uses it isn't noticed."};
+static const struct expected_error no_locks = {CHECKPOINT_NO_LOCKS, CHECKPOINT_STEP_CHECK, 0, 0, "'" TEST_PATH "' can't be locked, because its drive gives no locks. Another program that uses it isn't noticed."};
 
 /**
  * Opens a run in one of the three ways. checkpoint_create() and checkpoint_overwrite() have this
@@ -266,7 +266,10 @@ static size_t check_drive_without_locks(const struct first_start *first) {
   wrong_count += (checkpoint_add(checkpoint, 0, first_cells, 1, NULL) != CHECKPOINT_OK);
   wrong_count += (checkpoint_close(&checkpoint, NULL) != CHECKPOINT_OK);
   struct call_report report = planned_calls_stop();
-  wrong_count += report.lock_count != 1 || report.plain_count != 1;
+
+  // Only an earlier file is opened without its lock. The new one has asked its draft.
+  size_t earlier_count = (first->earlier_text == NULL) ? 0 : 1;
+  wrong_count += report.lock_count != 1 || report.plain_count != earlier_count;
   return checked_files_report("a drive without locks, and a run that goes without one", wrong_count, first->later_text, first->name);
 }
 
@@ -572,7 +575,6 @@ static size_t check_late_locks(void) {
     {"to go on: the lock fails", resume_run, {.lock_status = FILE_WRITE_FAILED, .lock_error = EIO}, &lock_error, STOPPED_TEXT},
     {"a new run: the lock fails", checkpoint_overwrite, {.lock_status = FILE_WRITE_FAILED, .lock_error = EIO}, &lock_error, STOPPED_TEXT},
     {"a new run: it doesn't get its name", checkpoint_overwrite, {.name_error = EIO}, &write_error, STOPPED_TEXT},
-    {"a new run: its name doesn't come to the disk", checkpoint_overwrite, {.folder_error = EIO}, &write_error, SHORT_LINE},
   };
   size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -604,6 +606,33 @@ static size_t check_earlier_run_that_ends(open_run_function open_run, const char
   size_t failure_count = checked_files_report("the earlier run ends meanwhile", wrong_count, SHORT_LINE, name);
   enum checkpoint_status close_status = checkpoint_close(&checkpoint, NULL);
   return failure_count + (close_status != CHECKPOINT_OK);
+}
+
+/**
+ * Start a new run while the system can't write the folder to the disk. The file has its name then,
+ * and an earlier one is gone, so the run begins and goes its way.
+ *
+ * @param open_run_function open_run
+ *   How the run is opened: checkpoint_create() or checkpoint_overwrite().
+ * @param const char *earlier_text
+ *   What the file of an earlier run holds; NULL when there is none.
+ * @param const char *name
+ *   The name of the check.
+ *
+ * @return size_t
+ *   The number of failed checks.
+ */
+static size_t check_folder_error(open_run_function open_run, const char *earlier_text, const char *name) {
+  size_t wrong_count = write_files(NULL, earlier_text);
+  planned_calls_start((struct call_plan){.folder_error = EIO});
+  struct checkpoint_error error = test_errors_spoil();
+  struct checkpoint *checkpoint = open_run(&short_run, &error);
+  struct call_report report = planned_calls_stop();
+  wrong_count += report.wrong_count != 0 || report.unlocked_count != 0;
+  wrong_count += checkpoint == NULL || !test_errors_is_clear(&error);
+  wrong_count += (checkpoint_add(checkpoint, 0, first_cells, 1, NULL) != CHECKPOINT_OK);
+  wrong_count += (checkpoint_close(&checkpoint, NULL) != CHECKPOINT_OK);
+  return checked_files_report("a folder that can't be written to the disk", wrong_count, SHORT_LINE "0,b\n", name);
 }
 
 /**
@@ -657,6 +686,8 @@ size_t run_lock_unit_tests(void) {
   failure_count += check_unfinished_file_in_use();
   failure_count += check_unfinished_file_of_a_stop();
   failure_count += check_late_locks();
+  failure_count += check_folder_error(checkpoint_create, NULL, "a new run begins");
+  failure_count += check_folder_error(checkpoint_overwrite, STOPPED_TEXT, "a new run begins in the place of an earlier one");
   failure_count += check_earlier_run_that_ends(checkpoint_create, "a new run");
   failure_count += check_earlier_run_that_ends(checkpoint_overwrite, "a new run that would replace it");
   failure_count += check_unknown_place(resume_run, "a run that goes on");
