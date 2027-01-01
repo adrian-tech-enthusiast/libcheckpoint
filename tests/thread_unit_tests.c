@@ -98,8 +98,26 @@ static enum checkpoint_status add_numbered_part(struct checkpoint *checkpoint, s
 }
 
 /**
- * Add the parts of one thread, and ask for each one before and behind it: a
- * unit_test_thread_function.
+ * Ask how many parts are missing, while other threads add theirs.
+ *
+ * @param const struct checkpoint *checkpoint
+ *   The open run.
+ * @param size_t most_count
+ *   How many can be missing at most, after the parts that this thread has added.
+ *
+ * @return bool
+ *   True when the count and the status fit; otherwise false.
+ */
+static bool has_right_count(const struct checkpoint *checkpoint, size_t most_count) {
+  size_t count = 0;
+  enum checkpoint_status status = checkpoint_find_missing_parts(checkpoint, NULL, 0, &count);
+  enum checkpoint_status expected = (count == 0) ? CHECKPOINT_OK : CHECKPOINT_NO_ROOM;
+  return status == expected && count <= most_count;
+}
+
+/**
+ * Add the parts of one thread, ask for each one before and behind it, and ask each time how many
+ * are missing: a unit_test_thread_function.
  *
  * @param void *context
  *   The struct adding_thread.
@@ -110,10 +128,13 @@ static enum checkpoint_status add_numbered_part(struct checkpoint *checkpoint, s
 static size_t add_own_parts(void *context) {
   struct adding_thread *thread = context;
   size_t wrong_count = 0;
+  size_t most_missing = THREAD_RUN_PART_COUNT;
   for (size_t part = thread->first_part; part < SHARED_PART; part += THREAD_COUNT) {
     wrong_count += checkpoint_has_part(thread->checkpoint, part);
     wrong_count += (add_numbered_part(thread->checkpoint, part) != CHECKPOINT_OK);
     wrong_count += !checkpoint_has_part(thread->checkpoint, part);
+    most_missing--;
+    wrong_count += !has_right_count(thread->checkpoint, most_missing);
   }
   enum checkpoint_status status = add_numbered_part(thread->checkpoint, SHARED_PART);
   thread->has_shared_part = (status == CHECKPOINT_OK);
