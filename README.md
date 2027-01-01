@@ -88,7 +88,7 @@ doesn't need them:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.1.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.1.0) or later | is only a header, and the libraries above need it |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.0) or later | is only a header, and the libraries above need it |
 | [libutf8](https://github.com/adrian-tech-enthusiast/libutf8#installation) | [1.0.1](https://github.com/adrian-tech-enthusiast/libutf8/releases/tag/v1.0.1) or later | is only a header, and finds where the shown end of a long path begins |
 | [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [3.0.0](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v3.0.0) or later | is compiled into libcsv, which reads its text with it |
 
@@ -99,14 +99,14 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libcheckpoint/releases).
-Install the libraries above first. These commands then install version 3.1.1:
+Install the libraries above first. These commands then install version 4.0.0:
 
 1. Download the library and its headers:
 
    ```bash
-   VERSION=v3.1.1
-   sudo curl -fL https://github.com/adrian-tech-enthusiast/libcheckpoint/releases/download/$VERSION/libcheckpoint.so.3 -o /usr/local/lib/libcheckpoint.so.3
-   sudo ln -sf libcheckpoint.so.3 /usr/local/lib/libcheckpoint.so
+   VERSION=v4.0.0
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libcheckpoint/releases/download/$VERSION/libcheckpoint.so.4 -o /usr/local/lib/libcheckpoint.so.4
+   sudo ln -sf libcheckpoint.so.4 /usr/local/lib/libcheckpoint.so
    for header in checkpoint checkpoint_parts checkpoint_run checkpoint_status_codes; do
      sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libcheckpoint/$VERSION/include/$header.h -o /usr/local/include/$header.h
    done
