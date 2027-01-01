@@ -119,6 +119,31 @@ static enum allocator_job_result resume_file(void *context) {
 }
 
 /**
+ * Begin a run where there is no file with the call that could also go on: an
+ * allocator_job_function.
+ *
+ * @param void *context
+ *   Not used.
+ *
+ * @return enum allocator_job_result
+ *   ALLOCATOR_JOB_FAILED when the function fails, and there is still no file.
+ */
+static enum allocator_job_result open_new_file(void *context) {
+  (void)context;
+  struct checkpoint_error error = test_errors_spoil();
+  checked_files_clear();
+  struct checkpoint *checkpoint = checkpoint_open(&short_run, test_run_take_any, NULL, &error);
+  bool is_open = (checkpoint != NULL);
+  size_t wrong_count = compare_error(&error, is_open);
+  wrong_count += !checked_files_are(is_open ? SHORT_LINE : NULL);
+  wrong_count += (checkpoint_close(&checkpoint, NULL) != CHECKPOINT_OK);
+  if (wrong_count != 0) {
+    return ALLOCATOR_JOB_WRONG;
+  }
+  return is_open ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_FAILED;
+}
+
+/**
  * Count the parts of a file: an allocator_job_function.
  *
  * @param void *context
@@ -200,6 +225,7 @@ size_t run_memory_unit_tests(void) {
   static const struct memory_case cases[] = {
     {"checkpoint_overwrite()", create_file},
     {"checkpoint_resume()", resume_file},
+    {"checkpoint_open() without a file", open_new_file},
     {"checkpoint_count()", count_parts},
   };
   size_t failure_count = check_adding();

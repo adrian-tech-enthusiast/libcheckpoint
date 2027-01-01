@@ -59,10 +59,13 @@ static size_t check_refused_run(const struct checkpoint_run *run, const struct e
   error = test_errors_spoil();
   wrong_count += (checkpoint_resume(run, test_run_take_any, NULL, &error) != NULL);
   wrong_count += !test_errors_has(&error, NULL, expected);
+  error = test_errors_spoil();
+  wrong_count += (checkpoint_open(run, test_run_take_any, NULL, &error) != NULL);
+  wrong_count += !test_errors_has(&error, NULL, expected);
 
   // Whoever asks for no reason gets the same answer.
   wrong_count += (checkpoint_create(run, NULL) != NULL);
-  return checked_files_report("three functions", wrong_count, WIDE_LINES THREE_PARTS, name);
+  return checked_files_report("four functions", wrong_count, WIDE_LINES THREE_PARTS, name);
 }
 
 /**
@@ -241,12 +244,15 @@ static size_t check_missing_file(void) {
  *   The number of failed checks.
  */
 static size_t check_missing_pointers(void) {
-  static const struct expected_error no_function = {CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, 0, 0, "checkpoint_resume() needs a function that takes the parts."};
+  static const struct expected_error no_function = {CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, 0, 0, "there is no function that takes the parts."};
   static const struct expected_error no_place = {CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, 0, 0, "checkpoint_count() needs a path and a place for its answer."};
   size_t count = 99;
   size_t wrong_count = checked_files_write(WIDE_LINES THREE_PARTS);
   struct checkpoint_error error = test_errors_spoil();
   wrong_count += (checkpoint_resume(&wide_run, NULL, NULL, &error) != NULL);
+  wrong_count += !test_errors_has(&error, TEST_PATH, &no_function);
+  error = test_errors_spoil();
+  wrong_count += (checkpoint_open(&wide_run, NULL, NULL, &error) != NULL);
   wrong_count += !test_errors_has(&error, TEST_PATH, &no_function);
   error = test_errors_spoil();
   wrong_count += checkpoint_count(NULL, &count, &error) != CHECKPOINT_COUNT_FAILED || count != SIZE_MAX;
@@ -255,7 +261,7 @@ static size_t check_missing_pointers(void) {
   wrong_count += (checkpoint_count(TEST_PATH, NULL, &error) != CHECKPOINT_COUNT_FAILED);
   wrong_count += !test_errors_has(&error, TEST_PATH, &no_place);
   wrong_count += (checkpoint_count(TEST_PATH, NULL, NULL) != CHECKPOINT_COUNT_FAILED);
-  return checked_files_report("two functions", wrong_count, WIDE_LINES THREE_PARTS, "no path, no place for the answer, and no function for the parts");
+  return checked_files_report("three functions", wrong_count, WIDE_LINES THREE_PARTS, "no path, no place for the answer, and no function for the parts");
 }
 
 /** {@inheritdoc} */

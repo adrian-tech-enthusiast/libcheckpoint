@@ -31,6 +31,9 @@ if (checkpoint == NULL) {
 | `CHECKPOINT_PART_WRITTEN`, `CHECKPOINT_PART_NOT_WRITTEN`, `CHECKPOINT_PART_REFUSED` | `CHECKPOINT_OK`, `CHECKPOINT_WRITE_FAILED`, `CHECKPOINT_BAD_ARGUMENT` |
 | `checkpoint_close(checkpoint)`, `checkpoint_finish(checkpoint)` | `checkpoint_close(&checkpoint, &error)`, `checkpoint_finish(&checkpoint, &error)`. They set the pointer to NULL, and give `CHECKPOINT_OK` where they gave 0 |
 
+A program that counts, and then creates or resumes, can call `checkpoint_open()` instead, which does
+all of it.
+
 Each refusal has a status now. So a program can tell a file that is in use (`CHECKPOINT_IN_USE`)
 from one of another run (`CHECKPOINT_OTHER_RUN`), or a run that misses parts
 (`CHECKPOINT_INCOMPLETE`) from a file that can't be deleted (`CHECKPOINT_WRITE_FAILED`).
@@ -56,6 +59,7 @@ These sentences have changed, for a program that compares them:
 | What happened | Version 3 | Version 4 |
 |---|---|---|
 | the drive gives no locks | `'run.txt' has no lock, because its drive gives none. Another program that uses it isn't noticed.` | `'run.txt' can't be locked, because its drive gives no locks. Another program that uses it isn't noticed.` |
+| `checkpoint_resume()` gets no function | `checkpoint_resume() needs a function that takes the parts.` | `there is no function that takes the parts.` |
 | the path is a pipe | `cannot read 'run.txt': Illegal seek.` | `cannot open 'run.txt': Invalid argument.` |
 | the path is `/dev/zero` | `cannot read '/dev/zero': File too large.` | `cannot open '/dev/zero': Invalid argument.` |
 | the system refuses a lock for another reason than a lock of somebody else | `cannot lock 'run.txt': ...` | `cannot open 'run.txt': ...` |

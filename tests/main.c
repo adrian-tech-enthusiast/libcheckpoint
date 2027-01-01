@@ -30,6 +30,7 @@
 #include "lock_unit_tests.h"
 #include "long_path_unit_tests.h"
 #include "memory_unit_tests.h"
+#include "open_unit_tests.h"
 #include "part_unit_tests.h"
 #include "race_unit_tests.h"
 #include "start_unit_tests.h"
@@ -49,6 +50,7 @@ static const struct unit_test_group groups[] = {
   {"what can't be read", run_unreadable_unit_tests, "build"},
   {"what can't be written", run_disk_unit_tests, "build"},
   {"the starts", run_start_unit_tests, "build"},
+  {"the starts with one call", run_open_unit_tests, "build"},
   {"the ends", run_end_unit_tests, "build"},
   {"the locks", run_lock_unit_tests, "build"},
   {"the programs in the middle of a call", run_race_unit_tests, "build"},
