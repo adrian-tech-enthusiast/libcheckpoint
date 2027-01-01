@@ -21,7 +21,9 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
+#include <threads.h>
 #include <allocator.h>
 #include <csv_record.h>
 #include <str_copy.h>
@@ -30,13 +32,63 @@
 #include "open_run.h"
 #include "parts.h"
 
+/**
+ * Make the lock of a run.
+ *
+ * @return mtx_t*
+ *   The lock, which free_lock() frees. NULL when there is no memory for it, or when the system
+ *   refuses it, which it does only when it has no room for one more.
+ */
+static mtx_t* create_lock(void) {
+  mtx_t *lock = allocator_allocate(1, sizeof(*lock));
+  if (lock == NULL) {
+    return NULL;
+  }
+  int lock_status = mtx_init(lock, mtx_plain);
+  if (lock_status != thrd_success) {
+    allocator_free(lock);
+    return NULL;
+  }
+  return lock;
+}
+
+/**
+ * Free the lock of a run.
+ *
+ * @param mtx_t *lock
+ *   The lock, which nobody holds, or NULL.
+ */
+static void free_lock(mtx_t *lock) {
+  if (lock != NULL) {
+    mtx_destroy(lock);
+  }
+  allocator_free(lock);
+}
+
 /** {@inheritdoc} */
 void checkpoint_internal_free_run(struct checkpoint **checkpoint) {
+  free_lock((*checkpoint)->lock);
   allocator_free((*checkpoint)->path);
   allocator_free((*checkpoint)->is_given);
   allocator_free((*checkpoint)->fields);
   allocator_free(*checkpoint);
   *checkpoint = NULL;
+}
+
+/**
+ * Tell whether a run got its lock and all of its memory.
+ *
+ * @param const struct checkpoint *checkpoint
+ *   The run.
+ *
+ * @return bool
+ *   True when nothing is missing; otherwise false.
+ */
+static bool has_lock_and_memory(const struct checkpoint *checkpoint) {
+  if (checkpoint->lock == NULL) {
+    return false;
+  }
+  return checkpoint->path != NULL && checkpoint->is_given != NULL && checkpoint->fields != NULL;
 }
 
 /** {@inheritdoc} */
@@ -46,6 +98,7 @@ enum checkpoint_status checkpoint_internal_prepare_run(const struct checkpoint_r
   if (checkpoint == NULL) {
     return checkpoint_internal_refuse_memory(error);
   }
+  checkpoint->lock = create_lock();
   checkpoint->path = str_copy_text(run->path);
   checkpoint->stream = NULL;
   checkpoint->part_count = run->part_count;
@@ -54,7 +107,7 @@ enum checkpoint_status checkpoint_internal_prepare_run(const struct checkpoint_r
   checkpoint->max_cell_count = run->max_cell_count;
   checkpoint->fields = allocator_allocate(run->max_cell_count + 1, sizeof(*checkpoint->fields));
   checkpoint_internal_clear_error(&checkpoint->write_error);
-  if (checkpoint->path == NULL || checkpoint->is_given == NULL || checkpoint->fields == NULL) {
+  if (!has_lock_and_memory(checkpoint)) {
     checkpoint_internal_free_run(&checkpoint);
     return checkpoint_internal_refuse_memory(error);
   }
@@ -149,14 +202,69 @@ enum checkpoint_status checkpoint_internal_repeat_write_error(const struct check
 
 /** {@inheritdoc} */
 bool checkpoint_has_part(const struct checkpoint *checkpoint, size_t part) {
-  return checkpoint != NULL && part < checkpoint->part_count && checkpoint->is_given[part];
+  if (checkpoint == NULL || part >= checkpoint->part_count) {
+    return false;
+  }
+  (void)mtx_lock(checkpoint->lock); // A lock that is there can't be refused.
+  bool is_given = checkpoint->is_given[part];
+  (void)mtx_unlock(checkpoint->lock); // This thread has it.
+  return is_given;
+}
+
+/** {@inheritdoc} */
+size_t checkpoint_internal_count_missing_parts(const struct checkpoint *checkpoint) {
+  size_t missing_count = 0;
+  for (size_t part = 0; part < checkpoint->part_count; part++) {
+    if (!checkpoint->is_given[part]) {
+      missing_count++;
+    }
+  }
+  return missing_count;
+}
+
+/**
+ * Write the numbers of the parts that aren't given yet.
+ *
+ * @param const struct checkpoint *checkpoint
+ *   The open run.
+ * @param size_t *parts_out
+ *   Receives the numbers, from the smallest one up. It has room for all of them.
+ */
+static void list_missing_parts(const struct checkpoint *checkpoint, size_t *parts_out) {
+  size_t count = 0;
+  for (size_t part = 0; part < checkpoint->part_count; part++) {
+    if (!checkpoint->is_given[part]) {
+      parts_out[count] = part;
+      count++;
+    }
+  }
+}
+
+/** {@inheritdoc} */
+enum checkpoint_status checkpoint_find_missing_parts(const struct checkpoint *checkpoint, size_t *parts_out, size_t room, size_t *part_count_out) {
+  if (part_count_out == NULL) {
+    return CHECKPOINT_BAD_ARGUMENT;
+  }
+  *part_count_out = SIZE_MAX;
+  if (checkpoint == NULL || (parts_out == NULL && room > 0)) {
+    return CHECKPOINT_BAD_ARGUMENT;
+  }
+  (void)mtx_lock(checkpoint->lock); // A lock that is there can't be refused.
+  size_t missing_count = checkpoint_internal_count_missing_parts(checkpoint);
+  bool has_room = (missing_count <= room);
+  if (has_room) {
+    list_missing_parts(checkpoint, parts_out);
+  }
+  (void)mtx_unlock(checkpoint->lock); // This thread has it.
+  *part_count_out = missing_count;
+  return has_room ? CHECKPOINT_OK : CHECKPOINT_NO_ROOM;
 }
 
 /**
  * Tell why a part can't be added.
  *
  * @param const struct checkpoint *checkpoint
- *   The open run, or NULL.
+ *   The open run.
  * @param const struct checkpoint_part *part
  *   The part.
  *
@@ -164,9 +272,6 @@ bool checkpoint_has_part(const struct checkpoint *checkpoint, size_t part) {
  *   The reason; NULL when the part is right.
  */
 static const char* check_new_part(const struct checkpoint *checkpoint, const struct checkpoint_part *part) {
-  if (checkpoint == NULL) {
-    return "checkpoint_add() needs an open file";
-  }
   if (part->number >= checkpoint->part_count) {
     return "the run doesn't have the part that was added";
   }
@@ -179,21 +284,44 @@ static const char* check_new_part(const struct checkpoint *checkpoint, const str
   return checkpoint_internal_check_cells(part);
 }
 
-/** {@inheritdoc} */
-enum checkpoint_status checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count, struct checkpoint_error *error) {
-  const struct checkpoint_part new_part = {.number = part, .cells = cells, .cell_count = cell_count};
-  const char *refusal = check_new_part(checkpoint, &new_part);
+/**
+ * Add a part while nobody else uses the run.
+ *
+ * @param struct checkpoint *checkpoint
+ *   The open run, whose lock the caller has.
+ * @param const struct checkpoint_part *part
+ *   The part.
+ * @param struct checkpoint_error *error
+ *   Receives the reason of a refusal. It may be NULL.
+ *
+ * @return enum checkpoint_status
+ *   The answer of checkpoint_add().
+ */
+static enum checkpoint_status add_part(struct checkpoint *checkpoint, const struct checkpoint_part *part, struct checkpoint_error *error) {
+  const char *refusal = check_new_part(checkpoint, part);
   if (refusal != NULL) {
     return checkpoint_internal_refuse(error, CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, refusal);
   }
 
   // The caller has the part, whatever becomes of its line.
-  checkpoint->is_given[part] = true;
+  checkpoint->is_given[part->number] = true;
 
   // Behind a piece of a line, no part could be read again.
   if (checkpoint->write_error.status == CHECKPOINT_OK) {
-    enum checkpoint_status status = checkpoint_internal_write_part(checkpoint->stream, &new_part, checkpoint->fields, &checkpoint->write_error);
+    enum checkpoint_status status = checkpoint_internal_write_part(checkpoint->stream, part, checkpoint->fields, &checkpoint->write_error);
     checkpoint->written_count += (status == CHECKPOINT_OK) ? 1 : 0;
   }
   return checkpoint_internal_repeat_write_error(checkpoint, error);
+}
+
+/** {@inheritdoc} */
+enum checkpoint_status checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count, struct checkpoint_error *error) {
+  if (checkpoint == NULL) {
+    return checkpoint_internal_refuse(error, CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, "checkpoint_add() needs an open file");
+  }
+  const struct checkpoint_part new_part = {.number = part, .cells = cells, .cell_count = cell_count};
+  (void)mtx_lock(checkpoint->lock); // A lock that is there can't be refused.
+  enum checkpoint_status status = add_part(checkpoint, &new_part, error);
+  (void)mtx_unlock(checkpoint->lock); // This thread has it.
+  return status;
 }

@@ -19,6 +19,9 @@
  *
  * A part is given when it was in the file, or was given to checkpoint_add(). So a part counts as
  * given also when its line couldn't be written: the caller has it, and only the file misses it.
+ *
+ * Several threads may call these functions with the same run at the same time. Each call waits
+ * until the one before has ended.
  */
 
 #ifndef CHECKPOINT_PARTS_H
@@ -45,7 +48,32 @@
 bool checkpoint_has_part(const struct checkpoint *checkpoint, size_t part);
 
 /**
+ * List the parts that aren't given yet. A program with several threads asks once, before they
+ * start: then each one gets its parts, and none has to ask.
+ *
+ * @param const struct checkpoint *checkpoint
+ *   The open file.
+ * @param size_t *parts_out
+ *   Receives the numbers of the parts, from the smallest one up. It may be NULL when the room is
+ *   0, to ask only how many there are.
+ * @param size_t room
+ *   How many numbers the array has room for. The run's part_count is always enough. More than
+ *   needed is fine: what stands behind the last number stays as it is.
+ * @param size_t *part_count_out
+ *   Receives how many parts are missing, which is 0 for a complete run. It receives SIZE_MAX for
+ *   CHECKPOINT_BAD_ARGUMENT, so that no wrong call looks like a complete run.
+ *
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK. CHECKPOINT_NO_ROOM when more parts are missing than the array has room for: the
+ *   array stays as it is, and part_count_out receives how many there are. CHECKPOINT_BAD_ARGUMENT
+ *   when a pointer is NULL that is needed.
+ */
+enum checkpoint_status checkpoint_find_missing_parts(const struct checkpoint *checkpoint, size_t *parts_out, size_t room, size_t *part_count_out);
+
+/**
  * Add a finished part, and hand it to the system at once.
+ *
+ * Several threads may add parts at the same time. Each line comes whole, in the order of the calls.
  *
  * After a part that couldn't be written, as on a full disk, no other one is: it would stand
  * behind a piece of a line. The parts from before stay in the file. Each later call gives the

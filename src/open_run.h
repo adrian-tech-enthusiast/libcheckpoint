@@ -24,6 +24,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <threads.h>
 #include "../include/checkpoint_run.h"
 #include "../include/checkpoint_status_codes.h"
 
@@ -31,6 +32,15 @@
  * The open file of a run.
  */
 struct checkpoint {
+
+  /**
+   * The lock of everything below. checkpoint_add() holds it while it writes, and whoever asks for a
+   * part holds it while it looks. It is a pointer, so that a question can take it from a run that
+   * it doesn't change.
+   *
+   * @var mtx_t *lock.
+   */
+  mtx_t *lock;
 
   /**
    * The path of the file.
@@ -124,6 +134,17 @@ struct checkpoint_reading {
    */
   void *context;
 };
+
+/**
+ * Count the parts of a run that aren't given yet. Nobody may add one meanwhile.
+ *
+ * @param const struct checkpoint *checkpoint
+ *   The open run.
+ *
+ * @return size_t
+ *   Their number.
+ */
+size_t checkpoint_internal_count_missing_parts(const struct checkpoint *checkpoint);
 
 /**
  * Get the memory for a run, and open nothing yet.

@@ -54,7 +54,8 @@
  *   Both give CHECKPOINT_REPLACED when somebody has deleted, moved or replaced the file, and leave
  *   alone what stands there. So a program with a relative path doesn't change its folder
  *   meanwhile.
- * - The threads. One at a time may call a function with the same checkpoint.
+ * - The end of its threads. Several may add parts at the same time, and ask which ones are given.
+ *   But checkpoint_close() and checkpoint_finish() need the run alone, as every call that opens it.
  * - A drive without locks, such as some network drives. The run says with enum checkpoint_lock
  *   what has to happen there.
  * - A child that fork() makes while the file is open. It has the file too, so nobody else gets it

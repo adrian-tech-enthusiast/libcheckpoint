@@ -148,25 +148,6 @@ static enum checkpoint_status close_file(struct checkpoint *checkpoint, struct c
 }
 
 /**
- * Count the parts that a run still misses.
- *
- * @param const struct checkpoint *checkpoint
- *   The open file.
- *
- * @return size_t
- *   Their number.
- */
-static size_t count_missing_parts(const struct checkpoint *checkpoint) {
-  size_t missing_count = 0;
-  for (size_t part = 0; part < checkpoint->part_count; part++) {
-    if (!checkpoint->is_given[part]) {
-      missing_count++;
-    }
-  }
-  return missing_count;
-}
-
-/**
  * Close the file of a run that isn't complete, and say so.
  *
  * @param struct checkpoint *checkpoint
@@ -206,7 +187,7 @@ enum checkpoint_status checkpoint_finish(struct checkpoint **checkpoint, struct 
   if (checkpoint == NULL || *checkpoint == NULL) {
     return checkpoint_internal_refuse(error, CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, "checkpoint_finish() needs an open file");
   }
-  size_t missing_count = count_missing_parts(*checkpoint);
+  size_t missing_count = checkpoint_internal_count_missing_parts(*checkpoint);
   enum checkpoint_status status = (missing_count > 0) ? close_incomplete_file(*checkpoint, missing_count, error) : delete_and_close(*checkpoint, error);
   checkpoint_internal_free_run(checkpoint);
   return status;

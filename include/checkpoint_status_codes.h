@@ -117,6 +117,12 @@ enum checkpoint_status {
    * The run isn't complete: parts are missing. The file is kept, so that the run can go on.
    */
   CHECKPOINT_INCOMPLETE = 13,
+
+  /**
+   * More parts are missing than the array has room for. The call says how many there are, so the
+   * program can call again with a larger array.
+   */
+  CHECKPOINT_NO_ROOM = 14,
 };
 
 /**
