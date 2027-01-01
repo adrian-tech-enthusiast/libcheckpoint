@@ -79,7 +79,7 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 | Library | Version | What it does here |
 |---|---|---|
 | [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.0) or later | gives the memory, and lets your program replace where it comes from |
-| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [6.3.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v6.3.0) or later | reads and writes the number of a part, puts the first lines together, and shortens a text for a sentence |
+| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [6.5.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v6.5.0) or later | reads and writes the number of a part, puts the first lines together, and shortens a text for a sentence |
 | [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v4.2.0) or later | gives a new file its name when it is complete, and opens, locks, reads, cuts, closes and deletes it |
 | [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [5.0.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v5.0.0) or later | writes and reads the cells of a part |
 
@@ -89,7 +89,7 @@ doesn't need them:
 | Library | Version | What it does here |
 |---|---|---|
 | [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.0) or later | is only a header, and the libraries above need it |
-| [libutf8](https://github.com/adrian-tech-enthusiast/libutf8#installation) | [1.0.1](https://github.com/adrian-tech-enthusiast/libutf8/releases/tag/v1.0.1) or later | is only a header, and finds where the shown end of a long path begins |
+| [libutf8](https://github.com/adrian-tech-enthusiast/libutf8#installation) | [1.0.2](https://github.com/adrian-tech-enthusiast/libutf8/releases/tag/v1.0.2) or later | is only a header, and finds where the shown end of a long path begins |
 | [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [3.0.0](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v3.0.0) or later | is compiled into libcsv, which reads its text with it |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest) and
