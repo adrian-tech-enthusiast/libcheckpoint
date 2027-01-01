@@ -151,7 +151,8 @@ typedef enum checkpoint_status (*checkpoint_take_function)(size_t part, const ch
  *
  * It does what checkpoint_resume() does, and without a file what checkpoint_create() does. It never
  * replaces a file: one of another run is refused, and stays as it was. Afterwards,
- * checkpoint_has_part() says which parts are left to calculate. In a new run, this is every one.
+ * checkpoint_find_missing_parts() says which parts are left to calculate. In a new run, this is
+ * every one.
  *
  * A program that asks its user what to do with the file of a stopped run begins with
  * checkpoint_count().

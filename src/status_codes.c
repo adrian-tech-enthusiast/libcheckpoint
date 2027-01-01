@@ -51,6 +51,8 @@ const char* checkpoint_status_text(enum checkpoint_status status) {
       return "The path does not lead to the file of this run any more.";
     case CHECKPOINT_INCOMPLETE:
       return "The run is not complete: parts are missing.";
+    case CHECKPOINT_NO_ROOM:
+      return "The array has no room for every missing part.";
     default:
       return "This number is no status of libcheckpoint.";
   }

@@ -18,13 +18,20 @@
  * @brief Tests what becomes of the parts that are added: in the file, and when the run goes on.
  */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <test.h>
 #include "../include/checkpoint.h"
 #include "checked_files.h"
 #include "part_unit_tests.h"
 #include "test_errors.h"
 #include "test_run.h"
+
+/**
+ * A number that no call gives: it was there before.
+ */
+#define UNTOUCHED 77
 
 /**
  * Start a run, add three parts, and close it.
@@ -285,6 +292,99 @@ static size_t check_counts(void) {
   return failure_count + check_count("", 0, "an empty file");
 }
 
+/**
+ * A question for the missing parts of a file that misses the parts 1 and 2.
+ */
+struct missing_case {
+
+  /**
+   * The name of the check.
+   *
+   * @var const char *name.
+   */
+  const char *name;
+
+  /**
+   * How many numbers the array has room for. Without any room, there is no array.
+   *
+   * @var size_t room.
+   */
+  size_t room;
+
+  /**
+   * The answer.
+   *
+   * @var enum checkpoint_status status.
+   */
+  enum checkpoint_status status;
+
+  /**
+   * What the array holds afterwards. Before, each number is UNTOUCHED.
+   *
+   * @var size_t parts[WIDE_PART_COUNT].
+   */
+  size_t parts[WIDE_PART_COUNT];
+};
+
+/**
+ * Ask for the missing parts with an array of each size.
+ *
+ * @return size_t
+ *   The number of failed checks.
+ */
+static size_t check_missing_parts(void) {
+  static const struct missing_case cases[] = {
+    {"room for every part of the run", WIDE_PART_COUNT, CHECKPOINT_OK, {1, 2, UNTOUCHED, UNTOUCHED, UNTOUCHED}},
+    {"room for the missing ones", 2, CHECKPOINT_OK, {1, 2, UNTOUCHED, UNTOUCHED, UNTOUCHED}},
+    {"one number too few", 1, CHECKPOINT_NO_ROOM, {UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED}},
+    {"no array, to ask for their number", 0, CHECKPOINT_NO_ROOM, {UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED}},
+  };
+  size_t failure_count = checked_files_write(WIDE_LINES THREE_PARTS);
+  struct taken_parts taken = {.count = 0};
+  struct checkpoint *checkpoint = test_run_resume_wide(&taken, NULL);
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    size_t parts[WIDE_PART_COUNT] = {UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED};
+    size_t count = UNTOUCHED;
+    enum checkpoint_status status = checkpoint_find_missing_parts(checkpoint, (cases[i].room > 0) ? parts : NULL, cases[i].room, &count);
+    size_t wrong_count = status != cases[i].status || count != 2;
+    for (size_t j = 0; j < WIDE_PART_COUNT; j++) {
+      wrong_count += (parts[j] != cases[i].parts[j]);
+    }
+    failure_count += unit_test_report("checkpoint_find_missing_parts()", cases[i].name, wrong_count == 0);
+  }
+  return failure_count + (checkpoint_close(&checkpoint, NULL) != CHECKPOINT_OK);
+}
+
+/**
+ * Ask for the missing parts of a complete run, and with each pointer that is missing.
+ *
+ * @return size_t
+ *   The number of failed checks.
+ */
+static size_t check_missing_parts_at_the_end(void) {
+  static const char *const cells[] = {"a"};
+  size_t parts[SHORT_PART_COUNT] = {UNTOUCHED};
+  size_t count = UNTOUCHED;
+  struct checkpoint *checkpoint = test_run_start_short();
+  size_t wrong_count = (checkpoint_find_missing_parts(NULL, parts, SHORT_PART_COUNT, &count) != CHECKPOINT_BAD_ARGUMENT);
+  wrong_count += (count != SIZE_MAX);
+  count = UNTOUCHED;
+  wrong_count += (checkpoint_find_missing_parts(checkpoint, NULL, 1, &count) != CHECKPOINT_BAD_ARGUMENT);
+  wrong_count += (count != SIZE_MAX);
+  wrong_count += (checkpoint_find_missing_parts(checkpoint, parts, SHORT_PART_COUNT, NULL) != CHECKPOINT_BAD_ARGUMENT);
+  wrong_count += (parts[0] != UNTOUCHED);
+  size_t failure_count = unit_test_report("checkpoint_find_missing_parts()", "a pointer that is missing", wrong_count == 0);
+  wrong_count = 0;
+  for (size_t part = 0; part < SHORT_PART_COUNT; part++) {
+    wrong_count += (checkpoint_add(checkpoint, part, cells, 1, NULL) != CHECKPOINT_OK);
+  }
+  wrong_count += checkpoint_find_missing_parts(checkpoint, NULL, 0, &count) != CHECKPOINT_OK || count != 0;
+  wrong_count += checkpoint_find_missing_parts(checkpoint, parts, SHORT_PART_COUNT, &count) != CHECKPOINT_OK || count != 0;
+  wrong_count += (parts[0] != UNTOUCHED);
+  wrong_count += (checkpoint_finish(&checkpoint, NULL) != CHECKPOINT_OK);
+  return failure_count + unit_test_report("checkpoint_find_missing_parts()", "a complete run", wrong_count == 0);
+}
+
 /** {@inheritdoc} */
 size_t run_part_unit_tests(void) {
   size_t failure_count = check_new_file();
@@ -294,6 +394,8 @@ size_t run_part_unit_tests(void) {
   failure_count += check_long_cell();
   failure_count += check_refused_parts();
   failure_count += check_counts();
+  failure_count += check_missing_parts();
+  failure_count += check_missing_parts_at_the_end();
   checked_files_clear(); // The last test's file.
   return failure_count;
 }

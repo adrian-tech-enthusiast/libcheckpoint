@@ -78,7 +78,8 @@ static const struct status_sentence sentences[] = {
   {"the sentence of CHECKPOINT_OTHER_RUN", CHECKPOINT_OTHER_RUN, "The file is from a run with other values."},
   {"the sentence of CHECKPOINT_REPLACED", CHECKPOINT_REPLACED, "The path does not lead to the file of this run any more."},
   {"the sentence of CHECKPOINT_INCOMPLETE", CHECKPOINT_INCOMPLETE, "The run is not complete: parts are missing."},
-  {"the sentence of the number behind the last status", (enum checkpoint_status)(CHECKPOINT_INCOMPLETE + 1), "This number is no status of libcheckpoint."},
+  {"the sentence of CHECKPOINT_NO_ROOM", CHECKPOINT_NO_ROOM, "The array has no room for every missing part."},
+  {"the sentence of the number behind the last status", (enum checkpoint_status)(CHECKPOINT_NO_ROOM + 1), "This number is no status of libcheckpoint."},
   {"the sentence of a number below the first status", (enum checkpoint_status)-1, "This number is no status of libcheckpoint."},
 };
 

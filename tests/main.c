@@ -35,6 +35,7 @@
 #include "race_unit_tests.h"
 #include "start_unit_tests.h"
 #include "stop_unit_tests.h"
+#include "thread_unit_tests.h"
 #include "unreadable_unit_tests.h"
 
 /**
@@ -45,6 +46,7 @@ static const struct unit_test_group groups[] = {
   {"the errors and their sentences", run_error_unit_tests, NULL},
   {"the arguments", run_argument_unit_tests, "build"},
   {"the parts", run_part_unit_tests, "build"},
+  {"the threads", run_thread_unit_tests, "build"},
   {"the files that were cut off", run_cut_unit_tests, "build"},
   {"the files of other runs", run_foreign_unit_tests, "build"},
   {"what can't be read", run_unreadable_unit_tests, "build"},

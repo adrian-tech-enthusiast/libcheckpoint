@@ -33,6 +33,8 @@ minute, and they are calculated again too.
   part.
 - **A full disk spoils nothing:** after a part that couldn't be written, no
   other one is, because it would stand behind a piece of a line.
+- **Several threads can add their parts:** each line comes whole, and your program needs no lock for
+  it.
 - **A person can read the file:**
 
   ```text
@@ -187,22 +189,21 @@ static void add_sum(struct checkpoint *checkpoint, size_t part, double sum) {
 // Calculate the parts that are missing, but only the first most_parts of them. It gives the
 // number of those that are missing afterwards.
 static size_t calculate_parts(struct checkpoint *checkpoint, size_t most_parts, double *sums) {
-  size_t calculated_count = 0;
+  size_t parts[PART_COUNT];
   size_t missing_count = 0;
-  for (size_t part = 0; part < PART_COUNT; part++) {
-    if (checkpoint_has_part(checkpoint, part)) {
-      continue;
-    }
-    if (calculated_count == most_parts) {
-      missing_count++;
-      continue;
-    }
+  if (checkpoint_find_missing_parts(checkpoint, parts, PART_COUNT, &missing_count) != CHECKPOINT_OK) {
+    return PART_COUNT;
+  }
+
+  // Several threads can do this loop together: checkpoint_add() lets one at a time write.
+  size_t count = (missing_count < most_parts) ? missing_count : most_parts;
+  for (size_t i = 0; i < count; i++) {
+    size_t part = parts[i];
     sums[part] = calculate_sum(part);
     add_sum(checkpoint, part, sums[part]);
-    calculated_count++;
   }
-  printf("Calculated %zu parts.\n", calculated_count);
-  return missing_count;
+  printf("Calculated %zu parts.\n", count);
+  return missing_count - count;
 }
 
 static void print_total(const double *sums) {
@@ -272,8 +273,10 @@ The sum is 1.644933942.
   `str_parse_double()` reads it, as in the example. Both are functions of
   [libstr](https://github.com/adrian-tech-enthusiast/libstr). `printf()` with `%.17g` or `%a` does
   the same, but it uses the comma of the language that a program sets with `setlocale()`.
-- **Several threads can calculate,** but one at a time may call
-  `checkpoint_add()`. Put it into a critical section.
+- **Several threads can calculate and add parts.** `checkpoint_find_missing_parts()` gives the list
+  of what is left, so each thread gets its own parts from it. `checkpoint_add()` needs no lock of
+  your program, and neither does `checkpoint_has_part()`. Only the calls that open the run, close it
+  or finish it need it alone.
 - **Some network drives have no locks.** With `CHECKPOINT_LOCK_NEEDED`, a run is refused there. With
   `CHECKPOINT_LOCK_OPTIONAL`, it goes on, but two programs with the same file aren't noticed, and
   write over each other's parts. The next start mostly refuses the file then. To warn your user, ask
@@ -328,6 +331,7 @@ which may be NULL.
 | `enum checkpoint_status checkpoint_finish(&checkpoint, error)` | Closes and deletes the file of a complete run. With parts missing, it does what `checkpoint_close()` does, and gives `CHECKPOINT_INCOMPLETE`. |
 | **[`checkpoint_parts.h`](include/checkpoint_parts.h)** | |
 | `bool checkpoint_has_part(checkpoint, part)` | Tells whether a part was in the file, or was given to `checkpoint_add()`. |
+| `enum checkpoint_status checkpoint_find_missing_parts(checkpoint, parts_out, room, part_count_out)` | Lists the parts that aren't given yet; `CHECKPOINT_NO_ROOM` when the array is too small for them. |
 | `enum checkpoint_status checkpoint_add(checkpoint, part, cells, cell_count, error)` | Adds a finished part. |
 | **[`checkpoint_status_codes.h`](include/checkpoint_status_codes.h)** | |
 | `const char* checkpoint_status_text(status)` | Gives a sentence for a status. |
