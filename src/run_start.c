@@ -233,8 +233,9 @@ static enum checkpoint_status open_and_read(const struct checkpoint_reading *rea
  *   CHECKPOINT_OK for an open file.
  */
 static enum checkpoint_status resume_run(struct checkpoint_reading *reading, struct checkpoint_error *error) {
+  checkpoint_internal_clear_error(error);
   if (reading->take_part == NULL) {
-    return checkpoint_internal_refuse(error, CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, "checkpoint_resume() needs a function that takes the parts");
+    return checkpoint_internal_refuse(error, CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, "there is no function that takes the parts");
   }
   enum checkpoint_status status = checkpoint_internal_check_run(reading->run, error);
   if (status != CHECKPOINT_OK) {
@@ -266,6 +267,21 @@ enum checkpoint_count_status checkpoint_count(const char *path, size_t *part_cou
 }
 
 /** {@inheritdoc} */
+struct checkpoint* checkpoint_open(const struct checkpoint_run *run, checkpoint_take_function take_part, void *context, struct checkpoint_error *error) {
+  struct checkpoint_reading reading = {.run = run, .checkpoint = NULL, .take_part = take_part, .context = context};
+  enum checkpoint_status status = resume_run(&reading, error);
+  if (status == CHECKPOINT_MISSING) {
+    status = start_run(run, checkpoint_internal_create_file, &reading.checkpoint, error);
+  }
+
+  // Meanwhile, another program has begun the run and closed it again. So there is a file now.
+  if (status == CHECKPOINT_ALREADY_THERE) {
+    status = resume_run(&reading, error);
+  }
+  return (status == CHECKPOINT_OK) ? reading.checkpoint : NULL;
+}
+
+/** {@inheritdoc} */
 struct checkpoint* checkpoint_create(const struct checkpoint_run *run, struct checkpoint_error *error) {
   struct checkpoint *checkpoint = NULL;
   enum checkpoint_status status = start_run(run, checkpoint_internal_create_file, &checkpoint, error);
@@ -281,7 +297,6 @@ struct checkpoint* checkpoint_overwrite(const struct checkpoint_run *run, struct
 
 /** {@inheritdoc} */
 struct checkpoint* checkpoint_resume(const struct checkpoint_run *run, checkpoint_take_function take_part, void *context, struct checkpoint_error *error) {
-  checkpoint_internal_clear_error(error);
   struct checkpoint_reading reading = {.run = run, .checkpoint = NULL, .take_part = take_part, .context = context};
   enum checkpoint_status status = resume_run(&reading, error);
   return (status == CHECKPOINT_OK) ? reading.checkpoint : NULL;

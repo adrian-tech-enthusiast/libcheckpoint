@@ -42,8 +42,8 @@
  *   before its next part. So a second stop loses no more than the first one, and a full disk
  *   doesn't keep a run from going on.
  * - A file of another run is refused, and stays as it was.
- * - Only one program has the file at a time. checkpoint_create(), checkpoint_overwrite() and
- *   checkpoint_resume() refuse it while it is open, also for a second start in the same program.
+ * - Only one program has the file at a time. checkpoint_open() and the other calls that
+ *   open it refuse it while it is open, also for a second start in the same program.
  *   That ends with checkpoint_close() or checkpoint_finish(), and when the program ends or is
  *   killed.
  *

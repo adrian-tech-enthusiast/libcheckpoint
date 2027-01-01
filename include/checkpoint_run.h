@@ -146,8 +146,37 @@ struct checkpoint;
 typedef enum checkpoint_status (*checkpoint_take_function)(size_t part, const char *const *cells, size_t cell_count, void *context);
 
 /**
- * Tell whether a run was stopped, and how many parts its file has. So a program knows whether to
- * begin a run or to go on with one.
+ * Go on with the file of the run when it is there, and begin one otherwise. This is the start of a
+ * program that can be stopped at any time.
+ *
+ * It does what checkpoint_resume() does, and without a file what checkpoint_create() does. It never
+ * replaces a file: one of another run is refused, and stays as it was. Afterwards,
+ * checkpoint_has_part() says which parts are left to calculate. In a new run, this is every one.
+ *
+ * A program that asks its user what to do with the file of a stopped run begins with
+ * checkpoint_count().
+ *
+ * @param const struct checkpoint_run *run
+ *   The run. It isn't needed any more after the call.
+ * @param checkpoint_take_function take_part
+ *   Gets the cells of each part that the file has, in the order of the file. It is needed for a new
+ *   run too, which the caller can't know before.
+ * @param void *context
+ *   Handed to it as it is. It may be NULL.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of a refusal. It may be NULL.
+ *
+ * @return struct checkpoint*
+ *   The open file, which checkpoint_close() or checkpoint_finish() closes. NULL when it is refused,
+ *   with the status of checkpoint_resume() or of checkpoint_create() in the error. It is never
+ *   CHECKPOINT_ALREADY_THERE. It is CHECKPOINT_MISSING only when another program begins a run at
+ *   the path and deletes it again during the call, so that a second call can work.
+ */
+struct checkpoint* checkpoint_open(const struct checkpoint_run *run, checkpoint_take_function take_part, void *context, struct checkpoint_error *error);
+
+/**
+ * Tell whether a run was stopped, and how many parts its file has. So a program can ask its user
+ * whether to go on with it or to begin again.
  *
  * It doesn't ask which run it was: checkpoint_resume() compares the values. Nor does it ask
  * whether a program has the file open. Every file that is there counts as one of a run. It opens

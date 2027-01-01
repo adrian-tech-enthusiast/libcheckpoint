@@ -21,6 +21,8 @@ minute, and they are calculated again too.
 - **A file that is in use is refused:** a program that is started twice by mistake
   would write over its own parts. The second start is told so instead. When the
   first program ends or is killed, the file is free again.
+- **One call goes on or begins:** `checkpoint_open()` takes the file of the run when there is one,
+  gives your program the parts that it has, and starts a new file otherwise.
 - **There is always a file that can be read:** that of a new run gets its name
   when its first lines are on the disk. A stop at that moment, a full disk or a
   power failure leaves the earlier one.
@@ -160,20 +162,6 @@ static enum checkpoint_status take_sum(size_t part, const char *const *cells, si
   return CHECKPOINT_OK;
 }
 
-// Go on with the file of a run that was stopped, or start a new one.
-static struct checkpoint* open_run(const struct checkpoint_run *run, double *sums, struct checkpoint_error *error) {
-  size_t finished_count = 0;
-  enum checkpoint_count_status status = checkpoint_count(run->path, &finished_count, error);
-  if (status == CHECKPOINT_NO_FILE) {
-    return checkpoint_create(run, error);
-  }
-  if (status == CHECKPOINT_COUNT_FAILED) {
-    return NULL;
-  }
-  printf("Going on with %zu finished parts.\n", finished_count);
-  return checkpoint_resume(run, take_sum, sums, error);
-}
-
 static double calculate_sum(size_t part) {
   double sum = 0.0;
   for (size_t i = NUMBERS_PER_PART; i > 0; i--) {
@@ -238,7 +226,9 @@ static enum checkpoint_status add_up(size_t most_parts, struct checkpoint_error 
     .lock = CHECKPOINT_LOCK_NEEDED,
   };
   double sums[PART_COUNT] = {0.0};
-  struct checkpoint *checkpoint = open_run(&run, sums, error);
+
+  // Go on with the file of a run that was stopped, or begin a new one.
+  struct checkpoint *checkpoint = checkpoint_open(&run, take_sum, sums, error);
   if (checkpoint == NULL) {
     return error->status;
   }
@@ -266,13 +256,15 @@ It prints:
 
 ```text
 Calculated 3 parts.
-Going on with 3 finished parts.
 Calculated 5 parts.
 The sum is 1.644933942.
 ```
 
 ### What to know
 
+- **`checkpoint_open()` never replaces a file.** A program that asks its user what to do with a run
+  that was stopped calls `checkpoint_count()` first, and then `checkpoint_resume()`, or
+  `checkpoint_overwrite()` to begin again.
 - **Name everything that the results depend on:** the settings, the seed, the
   version of the program. The library can only refuse a run whose values are
   different. A long one, such as an input file, is given as its checksum.
@@ -327,6 +319,7 @@ which may be NULL.
 | Function | What it does |
 |---|---|
 | **[`checkpoint_run.h`](include/checkpoint_run.h)** | |
+| `struct checkpoint* checkpoint_open(run, take_part, context, error)` | Goes on with the file of a run that was stopped, as `checkpoint_resume()` does, or starts a new one when there is none; NULL when it is refused. |
 | `enum checkpoint_count_status checkpoint_count(path, part_count_out, error)` | Tells whether a run was stopped, and how many parts its file has: `CHECKPOINT_NO_FILE`, `CHECKPOINT_STOPPED_RUN`, or `CHECKPOINT_COUNT_FAILED` when the file can't be read and written. |
 | `struct checkpoint* checkpoint_create(run, error)` | Starts the file of a new run; NULL when it is refused, also when there is a file already. |
 | `struct checkpoint* checkpoint_overwrite(run, error)` | Starts the file of a new run, in the place of an earlier one; NULL when it is refused, also when another program has the file. |
