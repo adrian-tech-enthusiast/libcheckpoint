@@ -29,7 +29,7 @@
 /**
  * A part, as it comes from the caller or from its line in the file.
  */
-struct checkpoint_part {
+struct checkpoint_cells {
 
   /**
    * Its number, from 0.
@@ -83,20 +83,20 @@ struct checkpoint_line {
 /**
  * Tell why the cells of a part can't stand in a file.
  *
- * @param const struct checkpoint_part *part
+ * @param const struct checkpoint_cells *part
  *   The part.
  *
  * @return const char*
  *   The first reason; NULL when each cell is right.
  */
-const char* checkpoint_internal_check_cells(const struct checkpoint_part *part);
+const char* checkpoint_internal_check_cells(const struct checkpoint_cells *part);
 
 /**
  * Write a part on a line of its own, and hand it to the system.
  *
  * @param FILE *stream
  *   The open file, which stands at its end.
- * @param const struct checkpoint_part *part
+ * @param const struct checkpoint_cells *part
  *   The part, whose cells were checked.
  * @param const char **fields
  *   Room for one field more than the part has cells. Nothing in it is needed afterwards.
@@ -106,14 +106,14 @@ const char* checkpoint_internal_check_cells(const struct checkpoint_part *part);
  * @return enum checkpoint_status
  *   CHECKPOINT_OK, or CHECKPOINT_WRITE_FAILED. A piece of the line can be in the file then.
  */
-enum checkpoint_status checkpoint_internal_write_part(FILE *stream, const struct checkpoint_part *part, const char **fields, struct checkpoint_error *error);
+enum checkpoint_status checkpoint_internal_write_part(FILE *stream, const struct checkpoint_cells *part, const char **fields, struct checkpoint_error *error);
 
 /**
  * Read a part from its line.
  *
  * @param const struct checkpoint_line *line
  *   The line.
- * @param struct checkpoint_part *part_out
+ * @param struct checkpoint_cells *part_out
  *   Receives the part, on success only. Its cells belong to the record.
  * @param struct csv_record **record_out
  *   Receives the record of the line, which csv_record_destroy() frees. It receives NULL when the
@@ -124,7 +124,7 @@ enum checkpoint_status checkpoint_internal_write_part(FILE *stream, const struct
  * @return enum checkpoint_status
  *   CHECKPOINT_OK for a part, CHECKPOINT_WRONG_FORM, or CHECKPOINT_NO_MEMORY.
  */
-enum checkpoint_status checkpoint_internal_read_part(const struct checkpoint_line *line, struct checkpoint_part *part_out, struct csv_record **record_out, struct checkpoint_error *error);
+enum checkpoint_status checkpoint_internal_read_part(const struct checkpoint_line *line, struct checkpoint_cells *part_out, struct csv_record **record_out, struct checkpoint_error *error);
 
 /**
  * Count the parts in the lines of a file, whatever run they are of.

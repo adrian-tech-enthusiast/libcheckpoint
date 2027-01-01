@@ -123,6 +123,12 @@ enum checkpoint_status {
    * program can call again with a larger array.
    */
   CHECKPOINT_NO_ROOM = 14,
+
+  /**
+   * A number of a part is NaN or infinite. Such a result mostly comes from a mistake of the
+   * calculation, and str_parse_double() of libstr wouldn't read it again.
+   */
+  CHECKPOINT_NOT_FINITE = 15,
 };
 
 /**

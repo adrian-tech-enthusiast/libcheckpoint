@@ -36,7 +36,7 @@
 _Static_assert(sizeof(UNREADABLE) + CSV_REASON_SIZE <= CHECKPOINT_REASON_SIZE, "libcheckpoint needs room for a reason of libcsv");
 
 /** {@inheritdoc} */
-const char* checkpoint_internal_check_cells(const struct checkpoint_part *part) {
+const char* checkpoint_internal_check_cells(const struct checkpoint_cells *part) {
   if (part->cells == NULL && part->cell_count > 0) {
     return "a part has no cells, but a number of them";
   }
@@ -54,7 +54,7 @@ const char* checkpoint_internal_check_cells(const struct checkpoint_part *part) 
 }
 
 /** {@inheritdoc} */
-enum checkpoint_status checkpoint_internal_write_part(FILE *stream, const struct checkpoint_part *part, const char **fields, struct checkpoint_error *error) {
+enum checkpoint_status checkpoint_internal_write_part(FILE *stream, const struct checkpoint_cells *part, const char **fields, struct checkpoint_error *error) {
   char number[STR_SIZE_TEXT_SIZE];
   str_write_size(part->number, number);
   fields[0] = number;
@@ -91,7 +91,7 @@ static bool has_part_number(const char *line, size_t *part_out) {
 }
 
 /** {@inheritdoc} */
-enum checkpoint_status checkpoint_internal_read_part(const struct checkpoint_line *line, struct checkpoint_part *part_out, struct csv_record **record_out, struct checkpoint_error *error) {
+enum checkpoint_status checkpoint_internal_read_part(const struct checkpoint_line *line, struct checkpoint_cells *part_out, struct csv_record **record_out, struct checkpoint_error *error) {
   *record_out = NULL;
   size_t number = 0;
   if (!has_part_number(line->text, &number)) {

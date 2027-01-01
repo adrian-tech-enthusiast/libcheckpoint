@@ -144,6 +144,56 @@ static enum allocator_job_result open_new_file(void *context) {
 }
 
 /**
+ * Collect a part, and add it: an allocator_job_function.
+ *
+ * @param void *context
+ *   The struct checkpoint * of the open run.
+ *
+ * @return enum allocator_job_result
+ *   ALLOCATOR_JOB_FAILED when the function fails, and the part isn't given.
+ */
+static enum allocator_job_result add_collected_part(void *context) {
+  struct checkpoint *checkpoint = context;
+  size_t part_number = 0;
+  while (checkpoint_has_part(checkpoint, part_number)) {
+    part_number++;
+  }
+
+  // The long cell doesn't fit into the first room.
+  const char *long_cell = test_run_long_cell();
+  struct checkpoint_error error = test_errors_spoil();
+  struct checkpoint_part part = checkpoint_part_start(checkpoint, part_number);
+  checkpoint_part_add_text(&part, long_cell);
+  enum checkpoint_status status = checkpoint_part_finish(&part, &error);
+  bool is_added = (status == CHECKPOINT_OK);
+  size_t wrong_count = !is_added && status != CHECKPOINT_NO_MEMORY;
+  wrong_count += compare_error(&error, is_added);
+  wrong_count += (checkpoint_has_part(checkpoint, part_number) != is_added);
+  if (wrong_count != 0) {
+    return ALLOCATOR_JOB_WRONG;
+  }
+  return is_added ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_FAILED;
+}
+
+/**
+ * Collect a part while the memory is missing, in both ways. The run stays open all the time.
+ *
+ * @return size_t
+ *   The number of failed checks.
+ */
+static size_t check_collecting(void) {
+  struct checkpoint_run run = short_run;
+  run.part_count = MOST_REQUESTS;
+  checked_files_clear();
+  struct checkpoint *checkpoint = checkpoint_create(&run, NULL);
+  struct allocator_counter *counter = allocator_counter_of_program();
+  const struct allocator_counter_job counted_job = {.run = add_collected_part, .context = checkpoint, .most_rounds = MOST_REQUESTS};
+  struct allocator_counter_result result = allocator_counter_fail_both_ways(counter, &counted_job);
+  enum checkpoint_status status = checkpoint_close(&checkpoint, NULL);
+  return unit_test_report("checkpoint_part_finish()", result.text, result.is_right && status == CHECKPOINT_OK);
+}
+
+/**
  * Count the parts of a file: an allocator_job_function.
  *
  * @param void *context
@@ -229,6 +279,7 @@ size_t run_memory_unit_tests(void) {
     {"checkpoint_count()", count_parts},
   };
   size_t failure_count = check_adding();
+  failure_count += check_collecting();
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     failure_count += check_case(&cases[i]);
   }

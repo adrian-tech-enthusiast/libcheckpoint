@@ -53,6 +53,8 @@ const char* checkpoint_status_text(enum checkpoint_status status) {
       return "The run is not complete: parts are missing.";
     case CHECKPOINT_NO_ROOM:
       return "The array has no room for every missing part.";
+    case CHECKPOINT_NOT_FINITE:
+      return "A number of a part is NaN or infinite.";
     default:
       return "This number is no status of libcheckpoint.";
   }
