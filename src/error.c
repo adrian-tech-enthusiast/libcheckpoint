@@ -103,6 +103,9 @@ enum checkpoint_status checkpoint_internal_refuse(struct checkpoint_error *error
   error->line = 0;
   error->system_error = 0;
   str_copy_text_into(reason, error->reason, sizeof(error->reason));
+
+  // A reason can show what a damaged file holds, and a terminal would obey a control character.
+  utf8_replace_controls(error->reason);
   return status;
 }
 
@@ -151,6 +154,7 @@ static void write_place(const char *path, char *place_out) {
   }
   const char *shown_path = utf8_find_end(path, PATH_LENGTH);
   (void)snprintf(place_out, PLACE_SIZE, "'%s'", shown_path); // It fits.
+  utf8_replace_controls(place_out);
 }
 
 /** {@inheritdoc} */

@@ -124,6 +124,7 @@ static const struct error_sentence errors[] = {
   {"a reason without a step", {CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, 0, 0, "the run has no parts"}, RUN_PATH, "the run has no parts."},
   {"a reason about the file", {CHECKPOINT_ALREADY_THERE, CHECKPOINT_STEP_CHECK, 0, 0, "is there already"}, RUN_PATH, "'" RUN_PATH "' is there already."},
   {"a reason about the file, without its path", {CHECKPOINT_ALREADY_THERE, CHECKPOINT_STEP_CHECK, 0, 0, "is there already"}, NULL, "the file is there already."},
+  {"a path with control characters", {CHECKPOINT_IN_USE, CHECKPOINT_STEP_CHECK, 0, 0, "is in use by this program or another one"}, "a\nb\x1B[2J\xC2\x9B.txt", "'a b [2J .txt' is in use by this program or another one."},
   {"the largest line", {CHECKPOINT_WRONG_FORM, CHECKPOINT_STEP_GO_ON, SIZE_MAX, 0, "has a part for the second time"}, RUN_PATH, "cannot go on with '" RUN_PATH "': its line 18446744073709551615 has a part for the second time."},
   {"a step behind the last one", {CHECKPOINT_READ_FAILED, (enum checkpoint_step)(CHECKPOINT_STEP_DELETE + 1), 0, 5, "Input/output error"}, RUN_PATH, "Input/output error."},
   {"a step below the first one", {CHECKPOINT_READ_FAILED, (enum checkpoint_step)-1, 0, 5, "Input/output error"}, RUN_PATH, "Input/output error."},

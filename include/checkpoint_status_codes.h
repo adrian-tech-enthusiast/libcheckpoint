@@ -274,7 +274,8 @@ const char* checkpoint_status_text(enum checkpoint_status status);
  *   The error. NULL, and an error without a refusal, give the empty text.
  * @param const char *path
  *   The path of the run's file, as the call had it. Of a path with more than 450 bytes, the
- *   sentence shows the end, with the name of the file. With NULL, it says "the file" in its place.
+ *   sentence shows the end, with the name of the file. A control character, such as a line break,
+ *   is shown as a space. With NULL, the sentence says "the file" in place of the path.
  * @param char text_out[static CHECKPOINT_ERROR_TEXT_SIZE]
  *   Receives the sentence, which always fits and ends with a zero byte.
  */

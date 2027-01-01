@@ -138,6 +138,7 @@ static size_t check_other_runs(void) {
     {"another seed", "seed: 8\ninput: a.txt: line 3\n", CHECKPOINT_OTHER_RUN, 0, "is from another run: its 'seed' is '8', and not '7'"},
     {"a longer seed", "seed: 77\ninput: a.txt: line 3\n", CHECKPOINT_OTHER_RUN, 0, "is from another run: its 'seed' is '77', and not '7'"},
     {"an empty seed", "seed: \ninput: a.txt: line 3\n", CHECKPOINT_OTHER_RUN, 0, "is from another run: its 'seed' is '', and not '7'"},
+    {"control characters are shown as spaces", "seed: 8\x1B[2J\r\x7F\xC2\x9B\tx\ninput: a.txt: line 3\n", CHECKPOINT_OTHER_RUN, 0, "is from another run: its 'seed' is '8 [2J    x', and not '7'"},
     {"another input", "seed: 7\ninput: a.txt: line 4\n", CHECKPOINT_OTHER_RUN, 0, "is from another run: its 'input' is 'a.txt: line 4', and not 'a.txt: line 3'"},
     {"no space behind the colon", "seed:7\ninput: a.txt: line 3\n", CHECKPOINT_OTHER_RUN, 0, "is from another run: it has no value 'seed' at this place"},
     {"a longer name", "seeds: 7\ninput: a.txt: line 3\n", CHECKPOINT_OTHER_RUN, 0, "is from another run: it has no value 'seed' at this place"},
