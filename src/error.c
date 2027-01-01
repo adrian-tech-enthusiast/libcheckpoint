@@ -18,9 +18,9 @@
  * @brief The error of a call: what was refused, and the sentence about it.
  */
 
-#include <stdio.h>
 #include <file_status_codes.h>
 #include <str_copy.h>
+#include <str_rule_exceptions.h>
 #include <utf8.h>
 #include "error.h"
 
@@ -153,7 +153,7 @@ static void write_place(const char *path, char *place_out) {
     return;
   }
   const char *shown_path = utf8_find_end(path, PATH_LENGTH);
-  (void)snprintf(place_out, PLACE_SIZE, "'%s'", shown_path); // It fits.
+  str_format_text(place_out, PLACE_SIZE, "'%s'", shown_path);
   utf8_replace_controls(place_out);
 }
 
@@ -165,15 +165,15 @@ void checkpoint_error_text(const struct checkpoint_error *error, const char *pat
   }
   size_t step = (size_t)error->step;
   if (step == CHECKPOINT_STEP_NONE || step >= sizeof(words_of_steps) / sizeof(words_of_steps[0])) {
-    (void)snprintf(text_out, CHECKPOINT_ERROR_TEXT_SIZE, "%s.", error->reason); // It fits.
+    str_format_text(text_out, CHECKPOINT_ERROR_TEXT_SIZE, "%s.", error->reason);
     return;
   }
   char place[PLACE_SIZE];
   write_place(path, place);
   char line[LINE_SIZE] = "";
   if (error->line > 0) {
-    (void)snprintf(line, sizeof(line), "its line %zu ", error->line); // It fits.
+    str_format_text(line, sizeof(line), "its line %zu ", error->line);
   }
   const struct step_words *words = &words_of_steps[step];
-  (void)snprintf(text_out, CHECKPOINT_ERROR_TEXT_SIZE, "%s%s%s%s%s.", words->before, place, words->behind, line, error->reason); // It fits.
+  str_format_text(text_out, CHECKPOINT_ERROR_TEXT_SIZE, "%s%s%s%s%s.", words->before, place, words->behind, line, error->reason);
 }

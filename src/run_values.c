@@ -19,9 +19,9 @@
  */
 
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 #include <str.h>
+#include <str_rule_exceptions.h>
 #include "error.h"
 #include "run_values.h"
 
@@ -112,7 +112,7 @@ static enum checkpoint_status check_values(const struct checkpoint_run *run, str
     const char *wrong_thing = check_value(&run->values[i]);
     if (wrong_thing != NULL) {
       char reason[CHECKPOINT_REASON_SIZE];
-      (void)snprintf(reason, sizeof(reason), "value %zu of the run %s", i + 1, wrong_thing); // It fits.
+      str_format_text(reason, sizeof(reason), "value %zu of the run %s", i + 1, wrong_thing);
       return checkpoint_internal_refuse(error, CHECKPOINT_BAD_ARGUMENT, CHECKPOINT_STEP_NONE, reason);
     }
   }
@@ -212,7 +212,7 @@ static enum checkpoint_status refuse_other_text(const struct checkpoint_value *v
   str_copy_characters_into(text, length, file_text, sizeof(file_text));
   str_copy_text_into(value->text, run_text, sizeof(run_text));
   char reason[CHECKPOINT_REASON_SIZE];
-  (void)snprintf(reason, sizeof(reason), "is from another run: its '%s' is '%s', and not '%s'", name, file_text, run_text); // It fits.
+  str_format_text(reason, sizeof(reason), "is from another run: its '%s' is '%s', and not '%s'", name, file_text, run_text);
   return checkpoint_internal_refuse(error, CHECKPOINT_OTHER_RUN, CHECKPOINT_STEP_CHECK, reason);
 }
 
@@ -231,7 +231,7 @@ static enum checkpoint_status refuse_missing_value(const struct checkpoint_value
   char name[NAME_SIZE];
   str_copy_text_into(value->name, name, sizeof(name)); // A name that is too long loses its end.
   char reason[CHECKPOINT_REASON_SIZE];
-  (void)snprintf(reason, sizeof(reason), "is from another run: it has no value '%s' at this place", name); // It fits.
+  str_format_text(reason, sizeof(reason), "is from another run: it has no value '%s' at this place", name);
   return checkpoint_internal_refuse(error, CHECKPOINT_OTHER_RUN, CHECKPOINT_STEP_CHECK, reason);
 }
 
