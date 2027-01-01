@@ -15,20 +15,21 @@
 
 /**
  * @file planned_calls.h
- * @brief Replaces six functions of libfile, and fseek(), so that a test can let them fail, or
- *   let another program do something in the middle of a call.
+ * @brief Replaces eight functions of libfile, so that a test can let them fail, or let another
+ *   program do something in the middle of a call.
  */
 
 #ifndef PLANNED_CALLS_H
 #define PLANNED_CALLS_H
 
+#include <stdbool.h>
 #include <stddef.h>
-#include <stdio.h>
+#include <file_status_codes.h>
 
 /**
  * What another program does. It returns how many things were wrong with it.
  */
-typedef int (*other_program_function)(void);
+typedef size_t (*other_program_function)(void);
 
 /**
  * What happens with the calls of a test. A field that is 0 or NULL changes nothing.
@@ -36,56 +37,54 @@ typedef int (*other_program_function)(void);
 struct call_plan {
 
   /**
-   * The call of file_lock() that the next two fields are about, from 1.
+   * What another program does just before file_update_locked() opens the file.
    *
-   * @var size_t lock_number.
+   * @var other_program_function lock_program.
    */
-  size_t lock_number;
+  other_program_function lock_program;
 
   /**
-   * What another program does just before that call.
+   * What file_update_locked() answers for a file that is there, and then it opens none. With
+   * FILE_OK, it opens the file.
    *
-   * @var other_program_function program.
+   * @var enum file_status lock_status.
    */
-  other_program_function program;
+  enum file_status lock_status;
 
   /**
-   * The error of file_lock(), from that call on.
+   * The number of the system that comes with that answer.
    *
    * @var int lock_error.
    */
   int lock_error;
 
   /**
-   * What another program does just after the first call of file_update(), which looks for a
-   * file.
+   * What another program does just after file_update_locked(), which looks for a file.
    *
    * @var other_program_function look_program.
    */
   other_program_function look_program;
 
   /**
-   * The call of fseek() that the next two fields are about, from 1. The first one asks whether
-   * the file is a pipe. To read the file, the second one goes to its end, and the third one
-   * back.
+   * Whether file_draft_has_lock() says that the drive gave none.
    *
-   * @var size_t seek_number.
+   * @var bool is_draft_unlocked.
    */
-  size_t seek_number;
+  bool is_draft_unlocked;
 
   /**
-   * What another program does just before that call.
+   * What another program does just before file_read_rest() reads the file.
    *
-   * @var other_program_function seek_program.
+   * @var other_program_function read_program.
    */
-  other_program_function seek_program;
+  other_program_function read_program;
 
   /**
-   * The error of that call.
+   * The error of file_read_rest().
    *
-   * @var int seek_error.
+   * @var int read_error.
    */
-  int seek_error;
+  int read_error;
 
   /**
    * The error of file_draft_finish_open(): the file doesn't get its name.
@@ -93,6 +92,14 @@ struct call_plan {
    * @var int name_error.
    */
   int name_error;
+
+  /**
+   * The error of file_draft_finish_open() for a folder that can't be brought to the disk: the file
+   * has its name, and is open.
+   *
+   * @var int folder_error.
+   */
+  int folder_error;
 
   /**
    * The error of file_cut().
@@ -122,25 +129,18 @@ struct call_plan {
 struct call_report {
 
   /**
-   * How often file_lock() was called.
+   * How often file_update_locked() was called.
    *
    * @var size_t lock_count.
    */
   size_t lock_count;
 
   /**
-   * How often file_update() was called.
+   * How often file_update() was called, which opens a file without a lock.
    *
-   * @var size_t look_count.
+   * @var size_t plain_count.
    */
-  size_t look_count;
-
-  /**
-   * How often fseek() was called.
-   *
-   * @var size_t seek_count.
-   */
-  size_t seek_count;
+  size_t plain_count;
 
   /**
    * How often a file was given its name or deleted while it wasn't locked.
@@ -159,9 +159,9 @@ struct call_report {
   /**
    * How many things were wrong with the other program.
    *
-   * @var int wrong_count.
+   * @var size_t wrong_count.
    */
-  int wrong_count;
+  size_t wrong_count;
 };
 
 /**
@@ -179,16 +179,5 @@ void planned_calls_start(struct call_plan plan);
  *   What came of it.
  */
 struct call_report planned_calls_stop(void);
-
-/**
- * Lock a file for another program, without a plan and without counting it.
- *
- * @param FILE *stream
- *   The open file.
- *
- * @return int
- *   What file_lock() gives.
- */
-int planned_calls_lock_for_other(FILE *stream);
 
 #endif // PLANNED_CALLS_H

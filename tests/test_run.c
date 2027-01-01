@@ -20,7 +20,7 @@
 
 #include <stdio.h>
 #include <string.h>
-#include "test_files.h"
+#include "checked_files.h"
 #include "test_run.h"
 
 /**
@@ -34,18 +34,18 @@ static const struct checkpoint_value short_values[] = {{"seed", "7"}};
 static const struct checkpoint_value wide_values[] = {{"seed", "7"}, {"input", "a.txt: line 3"}};
 
 /** {@inheritdoc} */
-const struct checkpoint_run short_run = {.path = TEST_PATH, .values = short_values, .value_count = 1, .part_count = SHORT_PART_COUNT, .max_cell_count = 1};
+const struct checkpoint_run short_run = {.path = TEST_PATH, .values = short_values, .value_count = 1, .part_count = SHORT_PART_COUNT, .max_cell_count = 1, .lock = CHECKPOINT_LOCK_NEEDED};
 
 /** {@inheritdoc} */
-const struct checkpoint_run wide_run = {.path = TEST_PATH, .values = wide_values, .value_count = 2, .part_count = WIDE_PART_COUNT, .max_cell_count = WIDE_CELL_LIMIT};
+const struct checkpoint_run wide_run = {.path = TEST_PATH, .values = wide_values, .value_count = 2, .part_count = WIDE_PART_COUNT, .max_cell_count = WIDE_CELL_LIMIT, .lock = CHECKPOINT_LOCK_NEEDED};
 
 /** {@inheritdoc} */
-int test_run_take_any(size_t part, const char *const *cells, size_t cell_count, void *context) {
+enum checkpoint_status test_run_take_any(size_t part, const char *const *cells, size_t cell_count, void *context) {
   (void)part;
   (void)cells;
   (void)cell_count;
   (void)context;
-  return 0;
+  return CHECKPOINT_OK;
 }
 
 /**
@@ -61,13 +61,13 @@ int test_run_take_any(size_t part, const char *const *cells, size_t cell_count, 
  * @param void *context
  *   The struct taken_parts.
  *
- * @return int
- *   0 when the part was taken; otherwise 1.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK when the part was taken; otherwise CHECKPOINT_WRONG_FORM.
  */
-static int keep_part(size_t part, const char *const *cells, size_t cell_count, void *context) {
+static enum checkpoint_status keep_part(size_t part, const char *const *cells, size_t cell_count, void *context) {
   struct taken_parts *parts = context;
   if (cell_count > 0 && strcmp(cells[0], "refused") == 0) {
-    return 1;
+    return CHECKPOINT_WRONG_FORM;
   }
   char *text = parts->cells[part];
   size_t length = 0;
@@ -76,34 +76,34 @@ static int keep_part(size_t part, const char *const *cells, size_t cell_count, v
     size_t room = CELLS_SIZE - length;
     size_t cell_length = (size_t)snprintf(&text[length], room, "%s|", cells[i]);
     if (cell_length >= room) {
-      return 1;
+      return CHECKPOINT_WRONG_FORM;
     }
     length += cell_length;
   }
   parts->count++;
-  return 0;
+  return CHECKPOINT_OK;
 }
 
 /** {@inheritdoc} */
 struct checkpoint* test_run_start_short(void) {
-  test_files_clear();
-  return checkpoint_create(&short_run);
+  checked_files_clear();
+  return checkpoint_create(&short_run, NULL);
 }
 
 /** {@inheritdoc} */
-struct checkpoint* test_run_resume_short(void) {
-  return checkpoint_resume(&short_run, test_run_take_any, NULL);
+struct checkpoint* test_run_resume_short(struct checkpoint_error *error) {
+  return checkpoint_resume(&short_run, test_run_take_any, NULL, error);
 }
 
 /** {@inheritdoc} */
 struct checkpoint* test_run_start_wide(void) {
-  test_files_clear();
-  return checkpoint_create(&wide_run);
+  checked_files_clear();
+  return checkpoint_create(&wide_run, NULL);
 }
 
 /** {@inheritdoc} */
-struct checkpoint* test_run_resume_wide(struct taken_parts *parts) {
-  return checkpoint_resume(&wide_run, keep_part, parts);
+struct checkpoint* test_run_resume_wide(struct taken_parts *parts, struct checkpoint_error *error) {
+  return checkpoint_resume(&wide_run, keep_part, parts, error);
 }
 
 /** {@inheritdoc} */

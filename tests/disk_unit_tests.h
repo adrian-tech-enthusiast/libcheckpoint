@@ -21,12 +21,14 @@
 #ifndef DISK_UNIT_TESTS_H
 #define DISK_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of the files that can't be written.
  *
- * @return int
- *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_disk_unit_tests(void);
+size_t run_disk_unit_tests(void);
 
 #endif // DISK_UNIT_TESTS_H

@@ -2,6 +2,79 @@
 
 What a program has to change for each new major version of libcheckpoint, with the newest first.
 
+## From version 3 to version 4
+
+A run that version 3 has begun goes on with version 4: the file is the same. The library logs
+nothing any more. Each call that can be refused gives its reason in a `struct checkpoint_error`,
+which is the last argument and may be NULL, and your program logs it:
+
+```c
+struct checkpoint_error error;
+struct checkpoint *checkpoint = checkpoint_create(&run, &error);
+if (checkpoint == NULL) {
+  char text[CHECKPOINT_ERROR_TEXT_SIZE];
+  checkpoint_error_text(&error, run.path, text);
+  fprintf(stderr, "%s\n", text); // Or your logger: the library doesn't need liblogger any more.
+}
+```
+
+**What the compiler finds:**
+
+| Version 3 | Version 4 |
+|---|---|
+| `checkpoint_count(path, &count)` | `checkpoint_count(path, &count, &error)` |
+| `CHECKPOINT_NONE`, `CHECKPOINT_STOPPED`, `CHECKPOINT_FAILURE` | `CHECKPOINT_NO_FILE`, `CHECKPOINT_STOPPED_RUN`, `CHECKPOINT_COUNT_FAILED`, of the type `enum checkpoint_count_status` |
+| `checkpoint_create(&run)`, `checkpoint_overwrite(&run)` | the same with `&error` at the end |
+| `checkpoint_resume(&run, take_part, context)` | `checkpoint_resume(&run, take_part, context, &error)` |
+| a function for the parts that returns an `int`: 0, or 1 to refuse a part | one that returns an `enum checkpoint_status`: `CHECKPOINT_OK`, or for instance `CHECKPOINT_WRONG_FORM` |
+| `checkpoint_add(checkpoint, part, cells, cell_count)` | `checkpoint_add(checkpoint, part, cells, cell_count, &error)` |
+| `CHECKPOINT_PART_WRITTEN`, `CHECKPOINT_PART_NOT_WRITTEN`, `CHECKPOINT_PART_REFUSED` | `CHECKPOINT_OK`, `CHECKPOINT_WRITE_FAILED`, `CHECKPOINT_BAD_ARGUMENT` |
+| `checkpoint_close(checkpoint)`, `checkpoint_finish(checkpoint)` | `checkpoint_close(&checkpoint, &error)`, `checkpoint_finish(&checkpoint, &error)`. They set the pointer to NULL, and give `CHECKPOINT_OK` where they gave 0 |
+
+A program that counts, and then creates or resumes, can call `checkpoint_open()` instead, which does
+all of it.
+
+A lock of your program around `checkpoint_add()` isn't needed any more: the library has one of its
+own. And `checkpoint_find_missing_parts()` lists what is left to calculate, in place of a loop over
+`checkpoint_has_part()`.
+
+A part with numbers needs no texts of your own any more: `checkpoint_add_doubles()` writes the same
+line as `checkpoint_add()` with the texts of `str_write_double()`, and `checkpoint_read_doubles()`
+reads it. For texts and numbers in one part, there is `checkpoint_part_start()`.
+
+Each refusal has a status now. So a program can tell a file that is in use (`CHECKPOINT_IN_USE`)
+from one of another run (`CHECKPOINT_OTHER_RUN`), or a run that misses parts
+(`CHECKPOINT_INCOMPLETE`) from a file that can't be deleted (`CHECKPOINT_WRITE_FAILED`).
+
+**What the compiler doesn't find:**
+
+- **Each run says whether it needs a lock.** Set the field `lock` of `struct checkpoint_run` to
+  `CHECKPOINT_LOCK_NEEDED`: a run without this field is refused. On a drive that gives no locks, the
+  run is refused then with `CHECKPOINT_NO_LOCKS`. Version 3 logged a warning there and went on. To
+  do the same, log the sentence of this refusal, and call again with `CHECKPOINT_LOCK_OPTIONAL`.
+- **After a failure, `checkpoint_count()` sets the number to `SIZE_MAX`,** and no longer to 0, which
+  is also the number of a file without parts.
+- **A new file begins the run as soon as it has its name.** When the system couldn't write the
+  folder to the disk then, version 3 refused the run, although the earlier file was gone.
+- **A reason of an earlier part comes back.** After a part that couldn't be written, each later
+  `checkpoint_add()` and `checkpoint_close()` give its reason once more. Version 3 logged it once.
+- **A device is refused.** With `/dev/null` as its path, a run found a file without parts.
+- **`checkpoint_has_part()`** says false about a part that the run doesn't have, and logged a
+  message too.
+
+These sentences have changed, for a program that compares them:
+
+| What happened | Version 3 | Version 4 |
+|---|---|---|
+| the drive gives no locks | `'run.txt' has no lock, because its drive gives none. Another program that uses it isn't noticed.` | `'run.txt' can't be locked, because its drive gives no locks. Another program that uses it isn't noticed.` |
+| `checkpoint_resume()` gets no function | `checkpoint_resume() needs a function that takes the parts.` | `there is no function that takes the parts.` |
+| the path is a pipe | `cannot read 'run.txt': Illegal seek.` | `cannot open 'run.txt': Invalid argument.` |
+| the path is `/dev/zero` | `cannot read '/dev/zero': File too large.` | `cannot open '/dev/zero': Invalid argument.` |
+| the system refuses a lock for another reason than a lock of somebody else | `cannot lock 'run.txt': ...` | `cannot open 'run.txt': ...` |
+| the memory is missing while a file is read | one about the file, such as `cannot read 'run.txt': Cannot allocate memory.` | `the memory is missing.` |
+| `checkpoint_finish()` with parts missing, and the file is gone or can't be closed | two messages: the missing parts, and the file | the one about the file |
+| a control character with two bytes in a file of another run | two spaces | one space |
+
 ## From version 2 to version 3
 
 A run that version 2 has begun goes on with version 3: the file is the same. Every call compiles as

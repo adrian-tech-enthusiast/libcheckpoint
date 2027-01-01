@@ -67,8 +67,16 @@ extern const struct checkpoint_run wide_run;
 
 /**
  * One of the two functions that end a run: checkpoint_close() or checkpoint_finish().
+ *
+ * @param struct checkpoint **checkpoint
+ *   The address of the pointer to the open file.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of a refusal. It may be NULL.
+ *
+ * @return enum checkpoint_status
+ *   How it ended.
  */
-typedef int (*end_run_function)(struct checkpoint *checkpoint);
+typedef enum checkpoint_status (*end_run_function)(struct checkpoint **checkpoint, struct checkpoint_error *error);
 
 /**
  * What came from the file of the wide run.
@@ -101,10 +109,13 @@ struct checkpoint* test_run_start_short(void);
 /**
  * Go on with the short run, whatever the cells of its parts are.
  *
+ * @param struct checkpoint_error *error
+ *   Receives the parts of a refusal. It may be NULL.
+ *
  * @return struct checkpoint*
  *   The open file, which the caller closes; NULL on failure.
  */
-struct checkpoint* test_run_resume_short(void);
+struct checkpoint* test_run_resume_short(struct checkpoint_error *error);
 
 /**
  * Start the wide run where there is no file.
@@ -119,11 +130,13 @@ struct checkpoint* test_run_start_wide(void);
  *
  * @param struct taken_parts *parts
  *   Receives the parts of the file; it is empty before.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of a refusal. It may be NULL.
  *
  * @return struct checkpoint*
  *   The open file, which the caller closes; NULL on failure.
  */
-struct checkpoint* test_run_resume_wide(struct taken_parts *parts);
+struct checkpoint* test_run_resume_wide(struct taken_parts *parts, struct checkpoint_error *error);
 
 /**
  * Take a part, whatever its cells are: a checkpoint_take_function.
@@ -137,10 +150,10 @@ struct checkpoint* test_run_resume_wide(struct taken_parts *parts);
  * @param void *context
  *   Not used.
  *
- * @return int
- *   0.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK.
  */
-int test_run_take_any(size_t part, const char *const *cells, size_t cell_count, void *context);
+enum checkpoint_status test_run_take_any(size_t part, const char *const *cells, size_t cell_count, void *context);
 
 /**
  * Give a cell of LONG_CELL_LENGTH characters.

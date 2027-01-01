@@ -21,12 +21,14 @@
 #ifndef START_UNIT_TESTS_H
 #define START_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of the starts.
  *
- * @return int
- *   EXIT_SUCCESS or EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_start_unit_tests(void);
+size_t run_start_unit_tests(void);
 
 #endif // START_UNIT_TESTS_H
