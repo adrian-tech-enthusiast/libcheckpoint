@@ -24,19 +24,19 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <signal.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <prng.h>
-#include <strutils.h>
+#include <str_number.h>
 #include <test.h>
 #include "../include/checkpoint.h"
+#include "checked_files.h"
 #include "stop_unit_tests.h"
-#include "test_files.h"
 
 /**
  * The room for the name of a check.
@@ -95,16 +95,16 @@ static double calculate_part(size_t part) {
  * @param void *context
  *   The results of all parts.
  *
- * @return int
- *   0 when it is a number; otherwise 1.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK when it is a number; otherwise CHECKPOINT_WRONG_FORM.
  */
-static int take_result(size_t part, const char *const *cells, size_t cell_count, void *context) {
+static enum checkpoint_status take_result(size_t part, const char *const *cells, size_t cell_count, void *context) {
   double *results = context;
   if (cell_count != 1) {
-    return 1;
+    return CHECKPOINT_WRONG_FORM;
   }
-  enum st_number_status status = st_parse_double(cells[0], &results[part]);
-  return (status == ST_NUMBER_READ) ? 0 : 1;
+  enum str_status status = str_parse_double(cells[0], &results[part]);
+  return (status == STR_OK) ? CHECKPOINT_OK : CHECKPOINT_WRONG_FORM;
 }
 
 /**
@@ -117,15 +117,15 @@ static int take_result(size_t part, const char *const *cells, size_t cell_count,
  * @param double *results
  *   Receives the result in its place.
  *
- * @return int
- *   0 when the part is in the file; otherwise 1.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK when the part is in the file.
  */
-static int add_result(struct checkpoint *checkpoint, size_t part, double *results) {
+static enum checkpoint_status add_result(struct checkpoint *checkpoint, size_t part, double *results) {
   char number[NUMBER_SIZE];
   results[part] = calculate_part(part);
-  (void)snprintf(number, sizeof(number), "%.17g", results[part]);
+  (void)snprintf(number, sizeof(number), "%.17g", results[part]); // It fits.
   const char *const cells[] = {number};
-  return (checkpoint_add(checkpoint, part, cells, 1) == CHECKPOINT_PART_WRITTEN) ? 0 : 1;
+  return checkpoint_add(checkpoint, part, cells, 1, NULL);
 }
 
 /**
@@ -143,20 +143,23 @@ static int add_result(struct checkpoint *checkpoint, size_t part, double *result
  *   stays otherwise. SIZE_MAX after a failure.
  */
 static size_t go_on(size_t part_count, size_t limit, double *results) {
-  const struct checkpoint_run run = {.path = TEST_PATH, .values = test_values, .value_count = 1, .part_count = part_count, .max_cell_count = 1};
+  const struct checkpoint_run run = {.path = TEST_PATH, .values = test_values, .value_count = 1, .part_count = part_count, .max_cell_count = 1, .lock = CHECKPOINT_LOCK_NEEDED};
   size_t finished_count = 0;
-  enum checkpoint_status file_status = checkpoint_count(TEST_PATH, &finished_count);
-  struct checkpoint *checkpoint = (file_status == CHECKPOINT_NONE) ? checkpoint_create(&run) : checkpoint_resume(&run, take_result, results);
-  int status = (checkpoint == NULL) ? 1 : 0;
+  enum checkpoint_count_status file_status = checkpoint_count(TEST_PATH, &finished_count, NULL);
+  struct checkpoint *checkpoint = (file_status == CHECKPOINT_NO_FILE) ? checkpoint_create(&run, NULL) : checkpoint_resume(&run, take_result, results, NULL);
+  if (checkpoint == NULL) {
+    return SIZE_MAX;
+  }
+  enum checkpoint_status status = CHECKPOINT_OK;
   size_t stop_count = finished_count + limit;
-  for (size_t part = 0; part < part_count && finished_count < stop_count && status == 0; part++) {
+  for (size_t part = 0; part < part_count && finished_count < stop_count && status == CHECKPOINT_OK; part++) {
     if (!checkpoint_has_part(checkpoint, part)) {
       status = add_result(checkpoint, part, results);
       finished_count++;
     }
   }
-  status += (finished_count == part_count) ? checkpoint_finish(checkpoint) : checkpoint_close(checkpoint);
-  return (status == 0) ? finished_count : SIZE_MAX;
+  enum checkpoint_status end_status = (finished_count == part_count) ? checkpoint_finish(&checkpoint, NULL) : checkpoint_close(&checkpoint, NULL);
+  return (status == CHECKPOINT_OK && end_status == CHECKPOINT_OK) ? finished_count : SIZE_MAX;
 }
 
 /**
@@ -167,13 +170,13 @@ static size_t go_on(size_t part_count, size_t limit, double *results) {
  * @param double *results
  *   Receives the results of its SHORT_COUNT parts.
  *
- * @return int
+ * @return size_t
  *   How many starts found another number of finished parts than the stop before had left.
  */
-static int run_in_steps(size_t limit, double *results) {
+static size_t run_in_steps(size_t limit, double *results) {
   size_t finished_count = 0;
   size_t step_count = (SHORT_COUNT + limit - 1) / limit;
-  int wrong_count = 0;
+  size_t wrong_count = 0;
   for (size_t i = 0; i < step_count; i++) {
     wrong_count += (finished_count != i * limit);
     finished_count = go_on(SHORT_COUNT, limit, results);
@@ -187,19 +190,19 @@ static int run_in_steps(size_t limit, double *results) {
  * @param const double *expected
  *   The results of a run without a stop.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_stopped_runs(const double *expected) {
-  int failure_count = 0;
+static size_t check_stopped_runs(const double *expected) {
+  size_t failure_count = 0;
   for (size_t limit = 1; limit <= SHORT_COUNT; limit++) {
     double results[SHORT_COUNT] = {0.0};
     char name[NAME_SIZE];
     (void)snprintf(name, sizeof(name), "a run that is stopped after every %zu parts", limit); // It fits.
-    int wrong_count = run_in_steps(limit, results);
+    size_t wrong_count = run_in_steps(limit, results);
     failure_count += unit_test_identical(name, results, expected, SHORT_COUNT);
     (void)snprintf(name, sizeof(name), "with at most %zu parts at a time, none is calculated twice, and the file is gone", limit); // It fits.
-    failure_count += test_files_report("checkpoint_finish()", wrong_count, NULL, name);
+    failure_count += checked_files_report("checkpoint_finish()", wrong_count, NULL, name);
   }
   return failure_count;
 }
@@ -246,14 +249,14 @@ static pid_t start_program(void) {
  * @param pid_t child
  *   Its number.
  *
- * @return int
+ * @return size_t
  *   0 when it was killed, or had finished some parts; 1 when one of its calls failed.
  */
-static int wait_for_end(pid_t child) {
+static size_t wait_for_end(pid_t child) {
   int status = 0;
   pid_t ended = waitpid(child, &status, 0);
-  int is_killed = WIFSIGNALED(status) != 0 && WTERMSIG(status) == SIGKILL;
-  return (child > 0 && ended == child && is_killed != 0) ? 0 : 1;
+  bool is_killed = WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL;
+  return (child > 0 && ended == child && is_killed) ? 0 : 1;
 }
 
 /**
@@ -262,10 +265,10 @@ static int wait_for_end(pid_t child) {
  * @param long wait
  *   The moment, in nanoseconds.
  *
- * @return int
+ * @return size_t
  *   What wait_for_end() gives.
  */
-static int kill_program(long wait) {
+static size_t kill_program(long wait) {
   const struct timespec duration = {.tv_sec = wait / SECOND, .tv_nsec = wait % SECOND};
   pid_t child = start_program();
   if (child < 0) {
@@ -288,7 +291,7 @@ static long measure_program(void) {
   struct timespec end = {.tv_sec = 0};
   int start_status = clock_gettime(CLOCK_MONOTONIC, &start);
   pid_t child = start_program();
-  int run_status = wait_for_end(child);
+  size_t run_status = wait_for_end(child);
   int end_status = clock_gettime(CLOCK_MONOTONIC, &end);
   if (start_status != 0 || run_status != 0 || end_status != 0) {
     return 0;
@@ -304,18 +307,14 @@ static long measure_program(void) {
  *   Receives KILL_COUNT numbers from 0 to 2: how much of a program's time goes by before it
  *   is killed. With 1 or more, it often ends by itself.
  *
- * @return int
+ * @return size_t
  *   0 on success; otherwise 1.
  */
-static int choose_moments(double *moments) {
-  struct prng *prng = prng_create(7);
-  if (prng == NULL) {
-    return 1;
-  }
+static size_t choose_moments(double *moments) {
+  struct prng prng = prng_start(7);
   for (size_t i = 0; i < KILL_COUNT; i++) {
-    moments[i] = 2.0 * prng_next_double(prng);
+    moments[i] = 2.0 * prng_next_double(&prng);
   }
-  prng_destroy(prng);
   return 0;
 }
 
@@ -341,16 +340,16 @@ struct kill_tally {
   /**
    * How many runs were begun.
    *
-   * @var int run_count.
+   * @var size_t run_count.
    */
-  int run_count;
+  size_t run_count;
 
   /**
    * How many things were wrong.
    *
-   * @var int wrong_count.
+   * @var size_t wrong_count.
    */
-  int wrong_count;
+  size_t wrong_count;
 };
 
 /**
@@ -362,10 +361,10 @@ struct kill_tally {
  */
 static void look_at_file(struct kill_tally *tally) {
   size_t count = 0;
-  enum checkpoint_status status = checkpoint_count(TEST_PATH, &count);
-  tally->wrong_count += (status == CHECKPOINT_FAILURE);
-  tally->wrong_count += status == CHECKPOINT_STOPPED && count < tally->part_count;
-  tally->run_count += status == CHECKPOINT_NONE && tally->part_count > 0;
+  enum checkpoint_count_status status = checkpoint_count(TEST_PATH, &count, NULL);
+  tally->wrong_count += (status == CHECKPOINT_COUNT_FAILED);
+  tally->wrong_count += status == CHECKPOINT_STOPPED_RUN && count < tally->part_count;
+  tally->run_count += status == CHECKPOINT_NO_FILE && tally->part_count > 0;
   tally->kills_with_parts += (count > 0);
   tally->part_count = count;
 }
@@ -376,14 +375,14 @@ static void look_at_file(struct kill_tally *tally) {
  * @param const double *expected
  *   The results of a run without a stop.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_killed_runs(const double *expected) {
+static size_t check_killed_runs(const double *expected) {
   static double results[LONG_COUNT];
   double moments[KILL_COUNT];
   struct kill_tally tally = {.run_count = 1};
-  test_files_clear();
+  checked_files_clear();
   tally.wrong_count += choose_moments(moments);
   long program_time = measure_program();
   tally.wrong_count += (program_time == 0);
@@ -393,20 +392,21 @@ static int check_killed_runs(const double *expected) {
     look_at_file(&tally);
   }
   size_t finished_count = go_on(LONG_COUNT, LONG_COUNT, results);
-  printf("The program was killed %d times in %d runs, %zu times with finished parts in the file.\n", KILL_COUNT, tally.run_count, tally.kills_with_parts);
-  int failure_count = unit_test_report("checkpoint_resume()", tally.wrong_count == 0 && tally.kills_with_parts > KILL_COUNT / 4, "a program that is killed at random moments loses no part");
+  printf("The program was killed %d times in %zu runs, %zu times with finished parts in the file.\n", KILL_COUNT, tally.run_count, tally.kills_with_parts);
+  size_t failure_count = unit_test_report("checkpoint_resume()", "a program that is killed at random moments loses no part", tally.wrong_count == 0 && tally.kills_with_parts > KILL_COUNT / 4);
   failure_count += unit_test_identical("the results after all kills", results, expected, LONG_COUNT);
-  return failure_count + test_files_report("checkpoint_finish()", finished_count != LONG_COUNT, NULL, "the killed run is complete, and its file is gone");
+  return failure_count + checked_files_report("checkpoint_finish()", finished_count != LONG_COUNT, NULL, "the killed run is complete, and its file is gone");
 }
 
 /** {@inheritdoc} */
-int run_stop_unit_tests(void) {
+size_t run_stop_unit_tests(void) {
   static double expected[LONG_COUNT];
   for (size_t part = 0; part < LONG_COUNT; part++) {
     expected[part] = calculate_part(part);
   }
-  test_files_clear();
-  int failure_count = check_stopped_runs(expected);
+  checked_files_clear();
+  size_t failure_count = check_stopped_runs(expected);
   failure_count += check_killed_runs(expected);
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  checked_files_clear(); // The last test's file.
+  return failure_count;
 }

@@ -21,12 +21,14 @@
 #ifndef CUT_UNIT_TESTS_H
 #define CUT_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of the files that were cut off.
  *
- * @return int
- *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_cut_unit_tests(void);
+size_t run_cut_unit_tests(void);
 
 #endif // CUT_UNIT_TESTS_H

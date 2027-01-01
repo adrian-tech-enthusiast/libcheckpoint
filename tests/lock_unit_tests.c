@@ -19,24 +19,26 @@
  */
 
 /**
- * For fork(), kill(), pause(), pipe(), symlink(), unlink() and waitpid(), which C11 doesn't
- * have.
+ * For fileno(), fork(), kill(), pause(), pipe(), symlink(), unlink() and waitpid(), which C11
+ * doesn't have.
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
+#include <sys/file.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <file_status_codes.h>
 #include <test.h>
 #include "../include/checkpoint.h"
-#include "kept_messages.h"
+#include "checked_files.h"
 #include "lock_unit_tests.h"
 #include "planned_calls.h"
-#include "test_files.h"
+#include "test_errors.h"
 #include "test_run.h"
 
 /**
@@ -46,62 +48,69 @@
 #define OTHER_TEXT SHORT_LINE "0,other\n2,other\n"
 
 /**
- * The messages about a file that somebody has already, and about one that has gone meanwhile.
+ * The refusals of a file that somebody has already, of one that another file has replaced, and of
+ * one that gets no lock.
  */
-#define IN_USE_MESSAGE MESSAGE_START "'" TEST_PATH "' is in use by this program or another one.\n"
-#define TAKEN_AWAY_MESSAGE MESSAGE_START "'" TEST_PATH "' was taken away while it was opened. Try again.\n"
+static const struct expected_error in_use = {CHECKPOINT_IN_USE, CHECKPOINT_STEP_CHECK, 0, 0, "'" TEST_PATH "' is in use by this program or another one."};
+static const struct expected_error taken_away = {CHECKPOINT_REPLACED, CHECKPOINT_STEP_CHECK, 0, 0, "'" TEST_PATH "' was taken away while it was opened. Try again."};
+static const struct expected_error no_locks = {CHECKPOINT_NO_LOCKS, CHECKPOINT_STEP_CHECK, 0, 0, "'" TEST_PATH "' has no lock, because its drive gives none. Another program that uses it isn't noticed."};
 
 /**
- * The warning for a drive without locks.
- */
-#define NO_LOCK_MESSAGE "WARNING checkpoint: '" TEST_PATH "' has no lock, because its drive gives none. Another program that uses it isn't noticed.\n"
-
-/**
- * The warning for a lock that fails for another reason.
- */
-#define FAILED_LOCK_MESSAGE "WARNING checkpoint: cannot lock '" TEST_PATH "': Input/output error. The run goes on, and another program that uses the file isn't noticed.\n"
-
-/**
- * Opens the tests' run in one of the three ways.
+ * Opens a run in one of the three ways. checkpoint_create() and checkpoint_overwrite() have this
+ * form too.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of a refusal. It may be NULL.
  *
  * @return struct checkpoint*
  *   The open file, which the caller closes; NULL when it was refused.
  */
-typedef struct checkpoint* (*open_run_function)(void);
+typedef struct checkpoint* (*open_run_function)(const struct checkpoint_run *run, struct checkpoint_error *error);
 
 /**
- * Start the tests' run as a new one.
+ * Go on with a run, whatever the cells of its parts are: an open_run_function.
+ *
+ * @param const struct checkpoint_run *run
+ *   The run.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of a refusal. It may be NULL.
  *
  * @return struct checkpoint*
  *   The open file; NULL when it was refused.
  */
-static struct checkpoint* create_run(void) {
-  return checkpoint_create(&short_run);
+static struct checkpoint* resume_run(const struct checkpoint_run *run, struct checkpoint_error *error) {
+  return checkpoint_resume(run, test_run_take_any, NULL, error);
 }
 
 /**
- * Start the tests' run in the place of an earlier one.
+ * Try to open the tests' run, which has to be refused.
  *
- * @return struct checkpoint*
- *   The open file; NULL when it was refused.
+ * @param open_run_function open_run
+ *   How it is opened.
+ * @param const struct expected_error *expected
+ *   The refusal.
+ *
+ * @return size_t
+ *   How many things were wrong.
  */
-static struct checkpoint* overwrite_run(void) {
-  return checkpoint_overwrite(&short_run);
+static size_t refuse_run(open_run_function open_run, const struct expected_error *expected) {
+  struct checkpoint_error error = test_errors_spoil();
+  size_t wrong_count = (open_run(&short_run, &error) != NULL);
+  return wrong_count + !test_errors_has(&error, TEST_PATH, expected);
 }
 
 /**
  * Try to start a run whose file is in use, to replace the file, and to go on with it.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int refuse_all(void) {
-  int wrong_count = kept_messages_start();
-  wrong_count += (create_run() != NULL);
-  wrong_count += (overwrite_run() != NULL);
-  wrong_count += (test_run_resume_short() != NULL);
-  wrong_count += !kept_messages_are(IN_USE_MESSAGE IN_USE_MESSAGE IN_USE_MESSAGE);
-  return wrong_count;
+static size_t refuse_all(void) {
+  size_t wrong_count = refuse_run(checkpoint_create, &in_use);
+  wrong_count += refuse_run(checkpoint_overwrite, &in_use);
+  return wrong_count + refuse_run(resume_run, &in_use);
 }
 
 /**
@@ -112,18 +121,18 @@ static int refuse_all(void) {
  * @param const char *text
  *   What the run's file holds; NULL for no such file.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int write_files(const char *new_text, const char *text) {
-  int wrong_count = 0;
-  test_files_clear();
+static size_t write_files(const char *new_text, const char *text) {
+  size_t wrong_count = 0;
+  checked_files_clear();
   if (new_text != NULL) {
-    wrong_count += test_files_write(new_text);
+    wrong_count += checked_files_write(new_text);
     wrong_count += (rename(TEST_PATH, TEST_NEW_PATH) != 0);
   }
   if (text != NULL) {
-    wrong_count += test_files_write(text);
+    wrong_count += checked_files_write(text);
   }
   return wrong_count;
 }
@@ -167,22 +176,15 @@ struct first_start {
    * @var const char *later_text.
    */
   const char *later_text;
-
-  /**
-   * How often the start asks for a lock: once for each file that it has.
-   *
-   * @var size_t lock_count.
-   */
-  size_t lock_count;
 };
 
 /**
  * The three ways.
  */
 static const struct first_start first_starts[] = {
-  {"a run that goes on", test_run_resume_short, STOPPED_TEXT, STOPPED_TEXT, STOPPED_TEXT "0,b\n", 1},
-  {"a new run", create_run, NULL, SHORT_LINE, SHORT_LINE "0,b\n", 1},
-  {"a new run in the place of an earlier one", overwrite_run, STOPPED_TEXT, SHORT_LINE, SHORT_LINE "0,b\n", 2},
+  {"a run that goes on", resume_run, STOPPED_TEXT, STOPPED_TEXT, STOPPED_TEXT "0,b\n"},
+  {"a new run", checkpoint_create, NULL, SHORT_LINE, SHORT_LINE "0,b\n"},
+  {"a new run in the place of an earlier one", checkpoint_overwrite, STOPPED_TEXT, SHORT_LINE, SHORT_LINE "0,b\n"},
 };
 
 /**
@@ -196,18 +198,18 @@ static const char *const first_cells[] = {"b"};
  * @param struct checkpoint *checkpoint
  *   The open file, which is closed.
  *
- * @return int
+ * @return size_t
  *   The number of things that were wrong.
  */
-static int complete_run(struct checkpoint *checkpoint) {
+static size_t complete_run(struct checkpoint *checkpoint) {
   static const char *const cells[] = {"c"};
-  int wrong_count = 0;
+  size_t wrong_count = 0;
   for (size_t part = 0; part < SHORT_PART_COUNT; part++) {
     if (!checkpoint_has_part(checkpoint, part)) {
-      wrong_count += (checkpoint_add(checkpoint, part, cells, 1) != CHECKPOINT_PART_WRITTEN);
+      wrong_count += (checkpoint_add(checkpoint, part, cells, 1, NULL) != CHECKPOINT_OK);
     }
   }
-  return wrong_count + checkpoint_finish(checkpoint);
+  return wrong_count + (checkpoint_finish(&checkpoint, NULL) != CHECKPOINT_OK);
 }
 
 /**
@@ -216,83 +218,75 @@ static int complete_run(struct checkpoint *checkpoint) {
  *
  * @param const struct first_start *first
  *   How the file was opened the first time.
- *
- * @return int
- *   The number of failed checks.
- */
-static int check_second_start(const struct first_start *first) {
-  int wrong_count = write_files(NULL, first->earlier_text);
-  planned_calls_start((struct call_plan){.lock_number = 0});
-  struct checkpoint *checkpoint = first->open_run();
-  wrong_count += refuse_all();
-  wrong_count += !test_files_are(first->text);
-  wrong_count += (checkpoint_add(checkpoint, 0, first_cells, 1) != CHECKPOINT_PART_WRITTEN);
-  wrong_count += checkpoint_close(checkpoint);
-
-  struct checkpoint *next_checkpoint = test_run_resume_short();
-  wrong_count += (next_checkpoint == NULL);
-  wrong_count += !test_files_are(first->later_text);
-  wrong_count += complete_run(next_checkpoint);
-  struct call_report report = planned_calls_stop();
-  wrong_count += (report.unlocked_count != 0);
-  return test_files_report("the second start", wrong_count, NULL, first->name);
-}
-
-/**
- * Start a run whose file gets no lock. It works, warns once, and asks for no lock twice.
- *
- * @param const struct first_start *first
- *   How the file is opened.
- * @param struct call_plan plan
- *   Which lock fails, and why.
- * @param const char *message
- *   The warning.
+ * @param enum checkpoint_lock lock
+ *   Whether the first run needs its lock. On a drive that has locks, it gets one in both cases.
  * @param const char *subject
  *   What the check is about.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_start_without_lock(const struct first_start *first, struct call_plan plan, const char *message, const char *subject) {
-  int wrong_count = write_files(NULL, first->earlier_text);
-  planned_calls_start(plan);
-  wrong_count += kept_messages_start();
-  struct checkpoint *checkpoint = first->open_run();
-  wrong_count += (checkpoint_add(checkpoint, 0, first_cells, 1) != CHECKPOINT_PART_WRITTEN);
-  wrong_count += checkpoint_close(checkpoint);
-  wrong_count += !kept_messages_are(message);
+static size_t check_second_start(const struct first_start *first, enum checkpoint_lock lock, const char *subject) {
+  struct checkpoint_run run = short_run;
+  run.lock = lock;
+  size_t wrong_count = write_files(NULL, first->earlier_text);
+  planned_calls_start((struct call_plan){.lock_error = 0});
+  struct checkpoint *checkpoint = first->open_run(&run, NULL);
+  wrong_count += refuse_all();
+  wrong_count += !checked_files_are(first->text);
+  wrong_count += (checkpoint_add(checkpoint, 0, first_cells, 1, NULL) != CHECKPOINT_OK);
+  wrong_count += (checkpoint_close(&checkpoint, NULL) != CHECKPOINT_OK);
+
+  struct checkpoint *next_checkpoint = test_run_resume_short(NULL);
+  wrong_count += (next_checkpoint == NULL);
+  wrong_count += !checked_files_are(first->later_text);
+  wrong_count += complete_run(next_checkpoint);
   struct call_report report = planned_calls_stop();
-  wrong_count += (report.lock_count != first->lock_count);
-  return test_files_report(subject, wrong_count, first->later_text, first->name);
+  wrong_count += report.unlocked_count != 0 || report.plain_count != 0;
+  return checked_files_report(subject, wrong_count, NULL, first->name);
 }
 
 /**
- * Start a run on a drive that has no locks.
+ * Start a run on a drive that has no locks, and that the run may use without one.
  *
  * @param const struct first_start *first
  *   How the file is opened.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_drive_without_locks(const struct first_start *first) {
-  const struct call_plan plan = {.lock_number = 1, .lock_error = ENOLCK};
-  return check_start_without_lock(first, plan, NO_LOCK_MESSAGE, "a drive without locks");
+static size_t check_drive_without_locks(const struct first_start *first) {
+  struct checkpoint_run run = short_run;
+  run.lock = CHECKPOINT_LOCK_OPTIONAL;
+  size_t wrong_count = write_files(NULL, first->earlier_text);
+  planned_calls_start((struct call_plan){.lock_status = FILE_NO_LOCKS, .lock_error = ENOLCK, .is_draft_unlocked = true});
+  struct checkpoint_error error = test_errors_spoil();
+  struct checkpoint *checkpoint = first->open_run(&run, &error);
+  wrong_count += !test_errors_is_clear(&error);
+  wrong_count += (checkpoint_add(checkpoint, 0, first_cells, 1, NULL) != CHECKPOINT_OK);
+  wrong_count += (checkpoint_close(&checkpoint, NULL) != CHECKPOINT_OK);
+  struct call_report report = planned_calls_stop();
+  wrong_count += report.lock_count != 1 || report.plain_count != 1;
+  return checked_files_report("a drive without locks, and a run that goes without one", wrong_count, first->later_text, first->name);
 }
 
 /**
- * Start a new run whose file has its name, and then its lock fails. The warning has the reason of
- * the system, and doesn't blame the drive.
+ * Start a run that needs a lock on a drive that has none. It is refused, and the files are as they
+ * were.
  *
  * @param const struct first_start *first
- *   How the file is opened. It isn't a run that goes on: that one is refused then.
+ *   How the file is opened.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_last_lock(const struct first_start *first) {
-  const struct call_plan plan = {.lock_number = first->lock_count, .lock_error = EIO};
-  return check_start_without_lock(first, plan, FAILED_LOCK_MESSAGE, "a lock that fails behind the name");
+static size_t check_needed_lock(const struct first_start *first) {
+  size_t wrong_count = write_files(NULL, first->earlier_text);
+  planned_calls_start((struct call_plan){.lock_status = FILE_NO_LOCKS, .lock_error = ENOLCK, .is_draft_unlocked = true});
+  wrong_count += refuse_run(first->open_run, &no_locks);
+  struct call_report report = planned_calls_stop();
+  wrong_count += (report.plain_count != 0);
+  return checked_files_report("a drive without locks, and a run that needs one", wrong_count, first->earlier_text, first->name);
 }
 
 /**
@@ -303,9 +297,9 @@ static int check_last_lock(const struct first_start *first) {
  */
 static void hold_file(int descriptor) {
   static const char *const cells[] = {"a"};
-  struct checkpoint *checkpoint = create_run();
-  int add_status = (checkpoint_add(checkpoint, 1, cells, 1) != CHECKPOINT_PART_WRITTEN);
-  ssize_t written_length = (add_status == 0) ? write(descriptor, "x", 1) : 0;
+  struct checkpoint *checkpoint = checkpoint_create(&short_run, NULL);
+  enum checkpoint_status add_status = checkpoint_add(checkpoint, 1, cells, 1, NULL);
+  ssize_t written_length = (add_status == CHECKPOINT_OK) ? write(descriptor, "x", 1) : 0;
 
   // It must never return to the tests. Without the byte, they notice its end.
   pid_t itself = getpid();
@@ -353,10 +347,10 @@ static pid_t start_other_program(void) {
  * @param pid_t child
  *   Its number.
  *
- * @return int
+ * @return size_t
  *   0 on success; otherwise 1.
  */
-static int kill_other_program(pid_t child) {
+static size_t kill_other_program(pid_t child) {
   if (child < 0) {
     return 1;
   }
@@ -370,68 +364,67 @@ static int kill_other_program(pid_t child) {
  * Check that a file is refused while another program has it, and not any more when that one
  * is killed.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_other_program(void) {
-  int wrong_count = write_files(NULL, NULL);
+static size_t check_other_program(void) {
+  size_t wrong_count = write_files(NULL, NULL);
   pid_t child = start_other_program();
   wrong_count += refuse_all();
-  int failure_count = test_files_report("three functions", wrong_count, STOPPED_TEXT, "another program has the file");
+  size_t failure_count = checked_files_report("three functions", wrong_count, STOPPED_TEXT, "another program has the file");
   wrong_count = kill_other_program(child);
-  struct checkpoint *checkpoint = test_run_resume_short();
+  struct checkpoint *checkpoint = test_run_resume_short(NULL);
   wrong_count += (checkpoint == NULL);
-  wrong_count += checkpoint_close(checkpoint);
-  return failure_count + test_files_report("checkpoint_resume()", wrong_count, STOPPED_TEXT, "the other program was killed");
+  wrong_count += (checkpoint_close(&checkpoint, NULL) != CHECKPOINT_OK);
+  return failure_count + checked_files_report("checkpoint_resume()", wrong_count, STOPPED_TEXT, "the other program was killed");
 }
 
 /**
  * Start new runs while another program writes the first lines of its file. They don't touch it.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_unfinished_file_in_use(void) {
-  int wrong_count = write_files(OTHER_TEXT, STOPPED_TEXT);
+static size_t check_unfinished_file_in_use(void) {
+  size_t wrong_count = write_files(OTHER_TEXT, STOPPED_TEXT);
   FILE *stream = fopen(TEST_NEW_PATH, "r+b");
   if (stream == NULL) {
-    return unit_test_report("fopen()", 0, "the file of the other program");
+    return unit_test_report("fopen()", "the file of the other program", false);
   }
-  wrong_count += planned_calls_lock_for_other(stream);
-  wrong_count += kept_messages_start();
-  wrong_count += (create_run() != NULL);
-  wrong_count += (overwrite_run() != NULL);
-  wrong_count += !kept_messages_are(IN_USE_MESSAGE IN_USE_MESSAGE);
-  wrong_count += !test_files_hold(TEST_PATH, STOPPED_TEXT);
+  int descriptor = fileno(stream);
+  wrong_count += (flock(descriptor, LOCK_EX | LOCK_NB) != 0);
+  wrong_count += refuse_run(checkpoint_create, &in_use);
+  wrong_count += refuse_run(checkpoint_overwrite, &in_use);
+  wrong_count += !checked_files_hold(TEST_PATH, STOPPED_TEXT);
 
   // Under the run's own name, it can be compared.
   wrong_count += (rename(TEST_NEW_PATH, TEST_PATH) != 0);
   wrong_count += (fclose(stream) != 0);
-  return test_files_report("two functions", wrong_count, OTHER_TEXT, "another program writes its first lines");
+  return checked_files_report("two functions", wrong_count, OTHER_TEXT, "another program writes its first lines");
 }
 
 /**
  * Start a new run where a stop has left an unfinished file, which is longer than the new one.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_unfinished_file_of_a_stop(void) {
-  int wrong_count = write_files(OTHER_TEXT, NULL);
-  struct checkpoint *checkpoint = create_run();
+static size_t check_unfinished_file_of_a_stop(void) {
+  size_t wrong_count = write_files(OTHER_TEXT, NULL);
+  struct checkpoint *checkpoint = checkpoint_create(&short_run, NULL);
   wrong_count += (checkpoint == NULL);
-  int failure_count = test_files_report("checkpoint_create()", wrong_count, SHORT_LINE, "a stop has left longer first lines");
-  int close_status = checkpoint_close(checkpoint);
-  return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file that took the place of longer first lines");
+  size_t failure_count = checked_files_report("checkpoint_create()", wrong_count, SHORT_LINE, "a stop has left longer first lines");
+  enum checkpoint_status close_status = checkpoint_close(&checkpoint, NULL);
+  return failure_count + unit_test_report("checkpoint_close()", "the file that took the place of longer first lines", close_status == CHECKPOINT_OK);
 }
 
 /**
  * End the run of the other program: its file is deleted.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int end_run(void) {
+static size_t end_run(void) {
   return unlink(TEST_PATH) != 0;
 }
 
@@ -439,12 +432,12 @@ static int end_run(void) {
  * Start a new run in the other program: its file takes the place of the run's. An error of an
  * earlier call is left behind, which has nothing to do with it.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int start_run(void) {
-  int wrong_count = (unlink(TEST_PATH) != 0); // The library has it open, so the next one is another file.
-  wrong_count += test_files_write(OTHER_TEXT);
+static size_t start_run(void) {
+  size_t wrong_count = (unlink(TEST_PATH) != 0); // The library has it open, so the next one is another file.
+  wrong_count += checked_files_write(OTHER_TEXT);
   errno = EIO;
   return wrong_count;
 }
@@ -453,21 +446,21 @@ static int start_run(void) {
  * Put a link to a file on another drive in the place of the run's. It reads as an empty
  * file.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int link_other_drive(void) {
-  int wrong_count = (unlink(TEST_PATH) != 0);
+static size_t link_other_drive(void) {
+  size_t wrong_count = (unlink(TEST_PATH) != 0);
   return wrong_count + (symlink("/dev/null", TEST_PATH) != 0);
 }
 
 /**
  * Add a part in the other program, which ends without the rest.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int add_late_part(void) {
+static size_t add_late_part(void) {
   FILE *stream = fopen(TEST_PATH, "ab");
   if (stream == NULL) {
     return 1;
@@ -481,20 +474,20 @@ static int add_late_part(void) {
  * Check a part that another program adds just before the lock: the file is read after it,
  * so the part isn't lost.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_late_part(void) {
+static size_t check_late_part(void) {
   static const char *const cells[] = {"b"};
-  int wrong_count = write_files(NULL, STOPPED_TEXT);
-  planned_calls_start((struct call_plan){.lock_number = 1, .program = add_late_part});
-  struct checkpoint *checkpoint = test_run_resume_short();
+  size_t wrong_count = write_files(NULL, STOPPED_TEXT);
+  planned_calls_start((struct call_plan){.lock_program = add_late_part});
+  struct checkpoint *checkpoint = test_run_resume_short(NULL);
   struct call_report report = planned_calls_stop();
   wrong_count += (report.lock_count == 0);
   wrong_count += report.wrong_count;
-  wrong_count += (checkpoint_add(checkpoint, 0, cells, 1) != CHECKPOINT_PART_WRITTEN);
-  wrong_count += checkpoint_close(checkpoint);
-  return test_files_report("checkpoint_resume()", wrong_count, STOPPED_TEXT "2,late\n0,b\n", "another program adds a part just before the lock");
+  wrong_count += (checkpoint_add(checkpoint, 0, cells, 1, NULL) != CHECKPOINT_OK);
+  wrong_count += (checkpoint_close(&checkpoint, NULL) != CHECKPOINT_OK);
+  return checked_files_report("checkpoint_resume()", wrong_count, STOPPED_TEXT "2,late\n0,b\n", "another program adds a part just before the lock");
 }
 
 /**
@@ -524,11 +517,11 @@ struct lock_case {
   struct call_plan plan;
 
   /**
-   * The message.
+   * The refusal.
    *
-   * @var const char *message.
+   * @var const struct expected_error *expected.
    */
-  const char *message;
+  const struct expected_error *expected;
 
   /**
    * What the file has afterwards; NULL when there is none.
@@ -539,48 +532,49 @@ struct lock_case {
 };
 
 /**
- * Open a run while something happens between the opening of the file and its lock, or while a
- * call fails.
+ * Open a run while something happens before the file is opened and locked, or while a call
+ * fails.
  *
  * @param const struct lock_case *late
  *   What happens.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_late_lock(const struct lock_case *late) {
-  int wrong_count = write_files(NULL, STOPPED_TEXT);
+static size_t check_late_lock(const struct lock_case *late) {
+  size_t wrong_count = write_files(NULL, STOPPED_TEXT);
   planned_calls_start(late->plan);
-  wrong_count += kept_messages_start();
-  wrong_count += (late->open_run() != NULL);
-  wrong_count += !kept_messages_are(late->message);
+  wrong_count += refuse_run(late->open_run, late->expected);
   struct call_report report = planned_calls_stop();
   wrong_count += (report.lock_count != 1);
   wrong_count += report.wrong_count;
   wrong_count += (report.unlocked_count != 0);
-  return test_files_report("a lock that comes too late", wrong_count, late->expected_text, late->name);
+  return checked_files_report("a lock that comes too late", wrong_count, late->expected_text, late->name);
 }
 
 /**
  * Check each start that comes too late, or that the system refuses.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_late_locks(void) {
-  static const char lock_error[] = MESSAGE_START "cannot lock '" TEST_PATH "': Input/output error.\n";
-  static const char write_error[] = MESSAGE_START "cannot write '" TEST_PATH "': Input/output error.\n";
+static size_t check_late_locks(void) {
+  static const struct expected_error missing = {CHECKPOINT_MISSING, CHECKPOINT_STEP_OPEN, 0, ENOENT, "cannot open '" TEST_PATH "': No such file or directory."};
+  static const struct expected_error device = {CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_OPEN, 0, EINVAL, "cannot open '" TEST_PATH "': Invalid argument."};
+  static const struct expected_error lock_error = {CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_OPEN, 0, EIO, "cannot open '" TEST_PATH "': Input/output error."};
+  static const struct expected_error write_error = {CHECKPOINT_WRITE_FAILED, CHECKPOINT_STEP_WRITE, 0, EIO, "cannot write '" TEST_PATH "': Input/output error."};
   static const struct lock_case cases[] = {
-    {"to go on: the other run ends", test_run_resume_short, {.lock_number = 1, .program = end_run}, TAKEN_AWAY_MESSAGE, NULL},
-    {"to go on: another run begins", test_run_resume_short, {.lock_number = 1, .program = start_run}, TAKEN_AWAY_MESSAGE, OTHER_TEXT},
-    {"to go on: the path leads to another drive", test_run_resume_short, {.lock_number = 1, .program = link_other_drive}, TAKEN_AWAY_MESSAGE, ""},
-    {"a new run: the earlier one ends", overwrite_run, {.lock_number = 1, .program = end_run}, TAKEN_AWAY_MESSAGE, NULL},
-    {"a new run: another one begins", overwrite_run, {.lock_number = 1, .program = start_run}, TAKEN_AWAY_MESSAGE, OTHER_TEXT},
-    {"to go on: the lock fails", test_run_resume_short, {.lock_number = 1, .lock_error = EIO}, lock_error, STOPPED_TEXT},
-    {"a new run: the lock fails", overwrite_run, {.lock_number = 1, .lock_error = EIO}, lock_error, STOPPED_TEXT},
-    {"a new run: it doesn't get its name", overwrite_run, {.name_error = EIO}, write_error, STOPPED_TEXT},
+    {"to go on: the other run ends", resume_run, {.lock_program = end_run}, &missing, NULL},
+    {"to go on: another run begins", resume_run, {.lock_program = start_run, .lock_status = FILE_REPLACED}, &taken_away, OTHER_TEXT},
+    {"to go on: the path leads to a device", resume_run, {.lock_program = link_other_drive}, &device, ""},
+    {"a new run: another one begins", checkpoint_overwrite, {.lock_program = start_run, .lock_status = FILE_REPLACED}, &taken_away, OTHER_TEXT},
+    {"a new run: only the earlier file gets no lock", checkpoint_overwrite, {.lock_status = FILE_NO_LOCKS, .lock_error = ENOLCK}, &no_locks, STOPPED_TEXT},
+    {"to go on: the lock fails", resume_run, {.lock_status = FILE_WRITE_FAILED, .lock_error = EIO}, &lock_error, STOPPED_TEXT},
+    {"a new run: the lock fails", checkpoint_overwrite, {.lock_status = FILE_WRITE_FAILED, .lock_error = EIO}, &lock_error, STOPPED_TEXT},
+    {"a new run: it doesn't get its name", checkpoint_overwrite, {.name_error = EIO}, &write_error, STOPPED_TEXT},
+    {"a new run: its name doesn't come to the disk", checkpoint_overwrite, {.folder_error = EIO}, &write_error, SHORT_LINE},
   };
-  int failure_count = 0;
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     failure_count += check_late_lock(&cases[i]);
   }
@@ -588,60 +582,86 @@ static int check_late_locks(void) {
 }
 
 /**
+ * Start a new run while the earlier one ends and deletes its file. There is nothing in the way any
+ * more, so the run begins.
+ *
+ * @param open_run_function open_run
+ *   How the run is opened: checkpoint_create() or checkpoint_overwrite().
+ * @param const char *name
+ *   The name of the check.
+ *
+ * @return size_t
+ *   The number of failed checks.
+ */
+static size_t check_earlier_run_that_ends(open_run_function open_run, const char *name) {
+  size_t wrong_count = write_files(NULL, STOPPED_TEXT);
+  planned_calls_start((struct call_plan){.lock_program = end_run});
+  struct checkpoint_error error = test_errors_spoil();
+  struct checkpoint *checkpoint = open_run(&short_run, &error);
+  struct call_report report = planned_calls_stop();
+  wrong_count += report.lock_count != 1 || report.wrong_count != 0;
+  wrong_count += checkpoint == NULL || !test_errors_is_clear(&error);
+  size_t failure_count = checked_files_report("the earlier run ends meanwhile", wrong_count, SHORT_LINE, name);
+  enum checkpoint_status close_status = checkpoint_close(&checkpoint, NULL);
+  return failure_count + (close_status != CHECKPOINT_OK);
+}
+
+/**
  * Put a link that leads to itself in the place of the run's file. The system can't say then which
  * file is there.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int link_to_itself(void) {
-  int wrong_count = (unlink(TEST_PATH) != 0);
+static size_t link_to_itself(void) {
+  size_t wrong_count = (unlink(TEST_PATH) != 0);
   return wrong_count + (symlink(TEST_PATH, TEST_PATH) != 0);
 }
 
 /**
- * Open a run while the system can't say which file is at its path. The message has the reason of
- * the system, and doesn't say that somebody has taken the file away.
+ * Open a run while the system can't say which file is at its path. The error has the reason of the
+ * system, and doesn't say that somebody has taken the file away.
  *
  * @param open_run_function open_run
  *   How the run is opened. There is a file of an earlier one.
  * @param const char *name
  *   The name of the check.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_unknown_place(open_run_function open_run, const char *name) {
-  int wrong_count = write_files(NULL, STOPPED_TEXT);
-  planned_calls_start((struct call_plan){.lock_number = 1, .program = link_to_itself});
-  wrong_count += kept_messages_start();
-  wrong_count += (open_run() != NULL);
-  wrong_count += !kept_messages_are(MESSAGE_START "cannot find '" TEST_PATH "': Too many levels of symbolic links.\n");
+static size_t check_unknown_place(open_run_function open_run, const char *name) {
+  static const struct expected_error endless_link = {CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_OPEN, 0, ELOOP, "cannot open '" TEST_PATH "': Too many levels of symbolic links."};
+  size_t wrong_count = write_files(NULL, STOPPED_TEXT);
+  planned_calls_start((struct call_plan){.lock_program = link_to_itself});
+  wrong_count += refuse_run(open_run, &endless_link);
   struct call_report report = planned_calls_stop();
   wrong_count += (report.lock_count != 1);
   wrong_count += report.wrong_count;
 
   // The link is still there. Without it, nothing is.
   wrong_count += (unlink(TEST_PATH) != 0);
-  return test_files_report("the system can't say which file is there", wrong_count, NULL, name);
+  return checked_files_report("the system can't say which file is there", wrong_count, NULL, name);
 }
 
 /** {@inheritdoc} */
-int run_lock_unit_tests(void) {
-  int failure_count = 0;
+size_t run_lock_unit_tests(void) {
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(first_starts) / sizeof(first_starts[0]); i++) {
-    failure_count += check_second_start(&first_starts[i]);
+    failure_count += check_second_start(&first_starts[i], CHECKPOINT_LOCK_NEEDED, "the second start");
+    failure_count += check_second_start(&first_starts[i], CHECKPOINT_LOCK_OPTIONAL, "the second start of a run that goes without a lock where it has to");
     failure_count += check_drive_without_locks(&first_starts[i]);
-    if (first_starts[i].open_run != test_run_resume_short) {
-      failure_count += check_last_lock(&first_starts[i]);
-    }
+    failure_count += check_needed_lock(&first_starts[i]);
   }
   failure_count += check_other_program();
   failure_count += check_unfinished_file_in_use();
   failure_count += check_unfinished_file_of_a_stop();
   failure_count += check_late_locks();
-  failure_count += check_unknown_place(test_run_resume_short, "a run that goes on");
-  failure_count += check_unknown_place(overwrite_run, "a new run in the place of an earlier one");
+  failure_count += check_earlier_run_that_ends(checkpoint_create, "a new run");
+  failure_count += check_earlier_run_that_ends(checkpoint_overwrite, "a new run that would replace it");
+  failure_count += check_unknown_place(resume_run, "a run that goes on");
+  failure_count += check_unknown_place(checkpoint_overwrite, "a new run in the place of an earlier one");
   failure_count += check_late_part();
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  checked_files_clear(); // The last test's file.
+  return failure_count;
 }

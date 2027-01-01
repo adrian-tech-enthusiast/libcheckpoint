@@ -15,17 +15,15 @@
 
 /**
  * @file long_path_unit_tests.c
- * @brief Tests what the messages show of a long path.
+ * @brief Tests what the sentences show of a long path.
  */
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <test.h>
 #include "../include/checkpoint.h"
-#include "kept_messages.h"
+#include "checked_files.h"
 #include "long_path_unit_tests.h"
-#include "test_files.h"
+#include "test_errors.h"
 #include "test_run.h"
 
 /**
@@ -34,14 +32,9 @@
 #define FOLDER_COUNT 300
 
 /**
- * The most bytes of a path that a message shows: its last ones.
+ * The most bytes of a path that a sentence shows: its last ones.
  */
 #define SHOWN_LENGTH 450
-
-/**
- * The room for a message.
- */
-#define MESSAGE_SIZE 1024
 
 /**
  * The path of the tests.
@@ -53,23 +46,27 @@ static char long_path[2 * FOLDER_COUNT + sizeof(TEST_PATH)];
  *
  * @param const struct checkpoint_run *run
  *   The run.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of the refusal.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-typedef int (*fail_function)(const struct checkpoint_run *run);
+typedef size_t (*fail_function)(const struct checkpoint_run *run, struct checkpoint_error *error);
 
 /**
  * Go on with a file that is refused: a fail_function.
  *
  * @param const struct checkpoint_run *run
  *   The run.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of the refusal.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int fail_to_resume(const struct checkpoint_run *run) {
-  return checkpoint_resume(run, test_run_take_any, NULL) != NULL;
+static size_t fail_to_resume(const struct checkpoint_run *run, struct checkpoint_error *error) {
+  return checkpoint_resume(run, test_run_take_any, NULL, error) != NULL;
 }
 
 /**
@@ -77,12 +74,14 @@ static int fail_to_resume(const struct checkpoint_run *run) {
  *
  * @param const struct checkpoint_run *run
  *   The run.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of the refusal.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int fail_to_create(const struct checkpoint_run *run) {
-  return checkpoint_create(run) != NULL;
+static size_t fail_to_create(const struct checkpoint_run *run, struct checkpoint_error *error) {
+  return checkpoint_create(run, error) != NULL;
 }
 
 /**
@@ -90,20 +89,22 @@ static int fail_to_create(const struct checkpoint_run *run) {
  *
  * @param const struct checkpoint_run *run
  *   The run.
+ * @param struct checkpoint_error *error
+ *   Receives the parts of the refusal.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int fail_to_finish(const struct checkpoint_run *run) {
-  struct checkpoint *checkpoint = checkpoint_resume(run, test_run_take_any, NULL);
-  int wrong_count = (checkpoint == NULL);
-  return wrong_count + (checkpoint_finish(checkpoint) != 1);
+static size_t fail_to_finish(const struct checkpoint_run *run, struct checkpoint_error *error) {
+  struct checkpoint *checkpoint = checkpoint_resume(run, test_run_take_any, NULL, error);
+  size_t wrong_count = (checkpoint == NULL);
+  return wrong_count + (checkpoint_finish(&checkpoint, error) != CHECKPOINT_INCOMPLETE);
 }
 
 /**
- * A message about the file at the long path.
+ * A sentence about the file at the long path.
  */
-struct path_message {
+struct path_sentence {
 
   /**
    * Which one it is, for the line that is printed.
@@ -127,7 +128,14 @@ struct path_message {
   fail_function fail;
 
   /**
-   * What the message has in front of the path.
+   * The kind, the step and the line of the error.
+   *
+   * @var struct expected_error error.
+   */
+  struct expected_error error;
+
+  /**
+   * What the sentence has in front of the path.
    *
    * @var const char *before.
    */
@@ -142,43 +150,81 @@ struct path_message {
 };
 
 /**
- * Check a message: it shows the end of the path, with the name of the file.
+ * Check a sentence: it shows the end of the path, with the name of the file.
  *
- * @param const struct path_message *message
- *   The message.
+ * @param const struct path_sentence *sentence
+ *   The sentence.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_message(const struct path_message *message) {
+static size_t check_sentence(const struct path_sentence *sentence) {
   struct checkpoint_run run = wide_run;
   run.path = long_path;
   size_t length = strlen(long_path);
   const char *shown_path = &long_path[length - SHOWN_LENGTH];
-  char expected[MESSAGE_SIZE];
-  (void)snprintf(expected, sizeof(expected), MESSAGE_START "%s'%s'%s.\n", message->before, shown_path, message->behind);
-  int wrong_count = test_files_write(message->text);
-  wrong_count += kept_messages_start();
-  wrong_count += message->fail(&run);
-  wrong_count += !kept_messages_are(expected);
-  return test_files_report("a long path", wrong_count, message->text, message->name);
+  char text[CHECKPOINT_ERROR_TEXT_SIZE];
+  (void)snprintf(text, sizeof(text), "%s'%s'%s.", sentence->before, shown_path, sentence->behind);
+  struct expected_error expected = sentence->error;
+  expected.text = text;
+  struct checkpoint_error error = test_errors_spoil();
+  size_t wrong_count = checked_files_write(sentence->text);
+  wrong_count += sentence->fail(&run, &error);
+  wrong_count += !test_errors_has(&error, long_path, &expected);
+  return checked_files_report("a long path", wrong_count, sentence->text, sentence->name);
+}
+
+/**
+ * Check the longest sentence that can be: a long path, and a file of another run whose name and
+ * texts are all longer than a sentence shows. It is whole, with its point.
+ *
+ * @return size_t
+ *   The number of failed checks.
+ */
+static size_t check_longest_sentence(void) {
+  char name[101];
+  char run_text[301];
+  char file_text[301];
+  memset(name, 'n', sizeof(name) - 1);
+  memset(run_text, 'r', sizeof(run_text) - 1);
+  memset(file_text, 'f', sizeof(file_text) - 1);
+  name[sizeof(name) - 1] = '\0';
+  run_text[sizeof(run_text) - 1] = '\0';
+  file_text[sizeof(file_text) - 1] = '\0';
+  const struct checkpoint_value value = {name, run_text};
+  struct checkpoint_run run = wide_run;
+  run.path = long_path;
+  run.values = &value;
+  run.value_count = 1;
+  char file[sizeof(name) + sizeof(file_text) + sizeof(": \n")];
+  (void)snprintf(file, sizeof(file), "%s: %s\n", name, file_text);
+  size_t length = strlen(long_path);
+  char text[CHECKPOINT_ERROR_TEXT_SIZE];
+  (void)snprintf(text, sizeof(text), "'%s' is from another run: its '%.60s' is '%.160s', and not '%.160s'.", &long_path[length - SHOWN_LENGTH], name, file_text, run_text);
+  const struct expected_error expected = {CHECKPOINT_OTHER_RUN, CHECKPOINT_STEP_CHECK, 0, 0, text};
+  struct checkpoint_error error = test_errors_spoil();
+  size_t wrong_count = checked_files_write(file);
+  wrong_count += fail_to_resume(&run, &error);
+  wrong_count += !test_errors_has(&error, long_path, &expected);
+  return checked_files_report("a long path", wrong_count, file, "the longest sentence that can be");
 }
 
 /** {@inheritdoc} */
-int run_long_path_unit_tests(void) {
-  static const struct path_message messages[] = {
-    {"a value of another run", "seed: 8\n", fail_to_resume, "", " is from another run: its 'seed' is '8', and not '7'"},
-    {"a wrong line", WIDE_LINES "x\n", fail_to_resume, "cannot go on with ", ": its line 3 doesn't begin with the number of a part"},
-    {"a file that is there", WIDE_LINES, fail_to_create, "", " is there already. checkpoint_resume() goes on with it, and checkpoint_overwrite() replaces it"},
-    {"parts that are missing", WIDE_LINES THREE_PARTS, fail_to_finish, "cannot finish ", " with 2 of its 5 parts missing"},
+size_t run_long_path_unit_tests(void) {
+  static const struct path_sentence sentences[] = {
+    {"a value of another run", "seed: 8\n", fail_to_resume, {CHECKPOINT_OTHER_RUN, CHECKPOINT_STEP_CHECK, 0, 0, NULL}, "", " is from another run: its 'seed' is '8', and not '7'"},
+    {"a wrong line", WIDE_LINES "x\n", fail_to_resume, {CHECKPOINT_WRONG_FORM, CHECKPOINT_STEP_GO_ON, 3, 0, NULL}, "cannot go on with ", ": its line 3 doesn't begin with the number of a part"},
+    {"a file that is there", WIDE_LINES, fail_to_create, {CHECKPOINT_ALREADY_THERE, CHECKPOINT_STEP_CHECK, 0, 0, NULL}, "", " is there already. checkpoint_resume() goes on with it, and checkpoint_overwrite() replaces it"},
+    {"parts that are missing", WIDE_LINES THREE_PARTS, fail_to_finish, {CHECKPOINT_INCOMPLETE, CHECKPOINT_STEP_FINISH, 0, 0, NULL}, "cannot finish ", " with 2 of its 5 parts missing"},
   };
   for (size_t i = 0; i < FOLDER_COUNT; i++) {
     memcpy(&long_path[2 * i], "./", 2);
   }
   memcpy(&long_path[2 * FOLDER_COUNT], TEST_PATH, sizeof(TEST_PATH));
-  int failure_count = 0;
-  for (size_t i = 0; i < sizeof(messages) / sizeof(messages[0]); i++) {
-    failure_count += check_message(&messages[i]);
+  size_t failure_count = check_longest_sentence();
+  for (size_t i = 0; i < sizeof(sentences) / sizeof(sentences[0]); i++) {
+    failure_count += check_sentence(&sentences[i]);
   }
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  checked_files_clear(); // The last test's file.
+  return failure_count;
 }

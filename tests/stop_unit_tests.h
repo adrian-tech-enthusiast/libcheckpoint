@@ -21,14 +21,16 @@
 #ifndef STOP_UNIT_TESTS_H
 #define STOP_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of whole runs: one that is stopped after each number of parts, and one
  * whose program is killed at random moments, some hundred times. Both end with the same
  * bits as a run without a stop.
  *
- * @return int
- *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_stop_unit_tests(void);
+size_t run_stop_unit_tests(void);
 
 #endif // STOP_UNIT_TESTS_H
