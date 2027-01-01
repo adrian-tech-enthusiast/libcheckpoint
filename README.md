@@ -40,9 +40,12 @@ minute, and they are calculated again too.
   0,0.5,no
   ```
 
-- **It prints nothing:** each function returns whether it worked, and sends the
-  reason to [liblogger](https://github.com/adrian-tech-enthusiast/liblogger),
-  which is silent until the program adds a destination.
+- **Each answer can be told apart:** a call gives a status, and a `struct checkpoint_error` with the
+  kind of the refusal, the line of the file, the number of the system and the reason. The library
+  prints and logs nothing. `checkpoint_error_text()` gives a sentence for your log, such as
+  `cannot go on with 'sums.txt': its line 5 has a part for the second time.`
+- **No lock is missing in silence:** some network drives give no locks. A run says in its field
+  `lock` whether it is refused there or goes on without one.
 
 ## Standards and papers
 
@@ -71,19 +74,19 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.3.0) or later | gives the memory, and lets your program replace where it comes from |
-| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [5.8.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v5.8.0) or later | reads the number of a part, puts the first lines together, and shortens a text for a message |
-| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.2.0) or later | gets the reason when a function fails |
-| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [3.7.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v3.7.0) or later | gives a new file its name when it is complete, and reads, opens, locks, closes and deletes it |
-| [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v4.2.0) or later | writes and reads the cells of a part |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.0) or later | gives the memory, and lets your program replace where it comes from |
+| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [6.3.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v6.3.0) or later | reads and writes the number of a part, puts the first lines together, and shortens a text for a sentence |
+| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v4.2.0) or later | gives a new file its name when it is complete, and opens, locks, reads, cuts, closes and deletes it |
+| [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [5.0.0](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v5.0.0) or later | writes and reads the cells of a part |
 
-The build also needs these two. `.github/build.sh` fetches them. A program that uses libcheckpoint
+The build also needs these three. `.github/build.sh` fetches them. A program that uses libcheckpoint
 doesn't need them:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.9.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.9.0) or later | is only a header, and the libraries above need it |
-| [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [2.3.0](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v2.3.0) or later | is compiled into libcsv, which reads its text with it |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.1.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.1.0) or later | is only a header, and the libraries above need it |
+| [libutf8](https://github.com/adrian-tech-enthusiast/libutf8#installation) | [1.0.1](https://github.com/adrian-tech-enthusiast/libutf8/releases/tag/v1.0.1) or later | is only a header, and finds where the shown end of a long path begins |
+| [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [3.0.0](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v3.0.0) or later | is compiled into libcsv, which reads its text with it |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest) and
 [libprng](https://github.com/adrian-tech-enthusiast/libprng), and `.github/build.sh` fetches them.
@@ -94,12 +97,15 @@ The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libcheckpoint/releases).
 Install the libraries above first. These commands then install version 3.1.1:
 
-1. Download the library and its header:
+1. Download the library and its headers:
 
    ```bash
    VERSION=v3.1.1
-   sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libcheckpoint/$VERSION/include/checkpoint.h -o /usr/local/include/checkpoint.h
-   sudo curl -fL https://github.com/adrian-tech-enthusiast/libcheckpoint/releases/download/$VERSION/libcheckpoint.so -o /usr/local/lib/libcheckpoint.so
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libcheckpoint/releases/download/$VERSION/libcheckpoint.so.3 -o /usr/local/lib/libcheckpoint.so.3
+   sudo ln -sf libcheckpoint.so.3 /usr/local/lib/libcheckpoint.so
+   for header in checkpoint checkpoint_parts checkpoint_run checkpoint_status_codes; do
+     sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libcheckpoint/$VERSION/include/$header.h -o /usr/local/include/$header.h
+   done
    ```
 
 2. Tell the system where the library is. The second command prints the path
@@ -114,7 +120,7 @@ To put the library into your program instead, link `libcheckpoint.a` from the sa
 other libraries after it, in this order:
 
 ```bash
-gcc -o my_program my_program.c libcheckpoint.a libcsv.a libfile.a libstr.a liblogger.a liballocator.a
+gcc -o my_program my_program.c libcheckpoint.a libcsv.a libfile.a libstr.a liballocator.a
 ```
 
 To build the library yourself, clone the repository, run `.github/build.sh`, and then
@@ -132,32 +138,40 @@ second one finds them in the file, and calculates only the other five:
 #include <stdio.h>
 #include <stdlib.h>
 #include <checkpoint.h>
-#include <strutils.h>
+#include <str.h>
 
+#define RUN_PATH "sums.txt"
 #define PART_COUNT 8
 #define NUMBERS_PER_PART 1000000
 
+// Say why a call was refused. The library itself prints nothing.
+static void print_error(const struct checkpoint_error *error) {
+  char text[CHECKPOINT_ERROR_TEXT_SIZE];
+  checkpoint_error_text(error, RUN_PATH, text);
+  fprintf(stderr, "Error: %s\n", text);
+}
+
 // The library calls it for each part that is in the file.
-static int take_sum(size_t part, const char *const *cells, size_t cell_count, void *context) {
+static enum checkpoint_status take_sum(size_t part, const char *const *cells, size_t cell_count, void *context) {
   double *sums = context;
-  if (cell_count != 1) {
-    return 1;
+  if (cell_count != 1 || str_parse_double(cells[0], &sums[part]) != STR_OK) {
+    return CHECKPOINT_WRONG_FORM;
   }
-  return (st_parse_double(cells[0], &sums[part]) == ST_NUMBER_READ) ? 0 : 1;
+  return CHECKPOINT_OK;
 }
 
 // Go on with the file of a run that was stopped, or start a new one.
-static struct checkpoint* open_run(const struct checkpoint_run *run, double *sums) {
+static struct checkpoint* open_run(const struct checkpoint_run *run, double *sums, struct checkpoint_error *error) {
   size_t finished_count = 0;
-  enum checkpoint_status status = checkpoint_count(run->path, &finished_count);
-  if (status == CHECKPOINT_NONE) {
-    return checkpoint_create(run);
+  enum checkpoint_count_status status = checkpoint_count(run->path, &finished_count, error);
+  if (status == CHECKPOINT_NO_FILE) {
+    return checkpoint_create(run, error);
   }
-  if (status == CHECKPOINT_FAILURE) {
+  if (status == CHECKPOINT_COUNT_FAILED) {
     return NULL;
   }
   printf("Going on with %zu finished parts.\n", finished_count);
-  return checkpoint_resume(run, take_sum, sums);
+  return checkpoint_resume(run, take_sum, sums, error);
 }
 
 static double calculate_sum(size_t part) {
@@ -173,11 +187,12 @@ static double calculate_sum(size_t part) {
 // calculation goes on, and only the file misses the part. A part that is refused is a mistake
 // in this program, and checkpoint_finish() would say that it is missing.
 static void add_sum(struct checkpoint *checkpoint, size_t part, double sum) {
-  char number[ST_DOUBLE_TEXT_SIZE];
-  (void)st_write_double(sum, number, sizeof(number)); // The room fits every number.
+  char number[STR_DOUBLE_TEXT_SIZE];
+  str_write_double(sum, number);
   const char *const cells[] = {number};
-  if (checkpoint_add(checkpoint, part, cells, 1) != 0) {
-    fprintf(stderr, "Part %zu isn't in the file.\n", part);
+  struct checkpoint_error error;
+  if (checkpoint_add(checkpoint, part, cells, 1, &error) != CHECKPOINT_OK) {
+    print_error(&error);
   }
 }
 
@@ -210,28 +225,37 @@ static void print_total(const double *sums) {
   printf("The sum is %.9f.\n", total);
 }
 
-static int add_up(size_t most_parts) {
+// Calculate at most this number of parts. When they are the last ones, print the sum.
+static enum checkpoint_status add_up(size_t most_parts, struct checkpoint_error *error) {
   // Everything that the results depend on stands in the file.
   const struct checkpoint_value values[] = {{"formula", "1/(n*n)"}, {"numbers per part", "1000000"}};
-  const struct checkpoint_run run = {.path = "sums.txt", .values = values, .value_count = 2, .part_count = PART_COUNT, .max_cell_count = 1};
+  const struct checkpoint_run run = {
+    .path = RUN_PATH,
+    .values = values,
+    .value_count = 2,
+    .part_count = PART_COUNT,
+    .max_cell_count = 1,
+    .lock = CHECKPOINT_LOCK_NEEDED,
+  };
   double sums[PART_COUNT] = {0.0};
-  struct checkpoint *checkpoint = open_run(&run, sums);
+  struct checkpoint *checkpoint = open_run(&run, sums, error);
   if (checkpoint == NULL) {
-    fprintf(stderr, "Cannot use the file '%s'.\n", run.path);
-    return 1;
+    return error->status;
   }
   if (calculate_parts(checkpoint, most_parts, sums) > 0) {
     // The run isn't complete, and goes on later.
-    return checkpoint_close(checkpoint);
+    return checkpoint_close(&checkpoint, error);
   }
 
   // The file goes only when all results are safe, here on the screen.
   print_total(sums);
-  return checkpoint_finish(checkpoint);
+  return checkpoint_finish(&checkpoint, error);
 }
 
 int main(void) {
-  if (add_up(3) != 0 || add_up(PART_COUNT) != 0) {
+  struct checkpoint_error error;
+  if (add_up(3, &error) != CHECKPOINT_OK || add_up(PART_COUNT, &error) != CHECKPOINT_OK) {
+    print_error(&error);
     return EXIT_FAILURE;
   }
   return EXIT_SUCCESS;
@@ -252,29 +276,30 @@ The sum is 1.644933942.
 - **Name everything that the results depend on:** the settings, the seed, the
   version of the program. The library can only refuse a run whose values are
   different. A long one, such as an input file, is given as its checksum.
-- **A number comes back with the same bits** when `st_write_double()` writes it and
-  `st_parse_double()` reads it, as in the example. Both are functions of
+- **A number comes back with the same bits** when `str_write_double()` writes it and
+  `str_parse_double()` reads it, as in the example. Both are functions of
   [libstr](https://github.com/adrian-tech-enthusiast/libstr). `printf()` with `%.17g` or `%a` does
   the same, but it uses the comma of the language that a program sets with `setlocale()`.
 - **Several threads can calculate,** but one at a time may call
   `checkpoint_add()`. Put it into a critical section.
-- **Some network drives have no locks.** The run goes on there, and a warning says
-  so to liblogger. Two programs with the same file aren't noticed, and write over
-  each other's parts. The next start mostly refuses the file then, so make sure
-  that the first program has ended.
-- **`checkpoint_add()` has three answers:** the part is written, it is refused, or
-  it is given but not written. Only the first one is 0. A refused part, such as one
-  with a line break in a cell, doesn't count, and the run is never complete without it.
-- **A part that couldn't be written is given all the same:** the program has its
-  result, and only the file misses it. No later part is written either, also when
-  there is room again. So a run can be finished on a full disk. `checkpoint_close()`
-  returns 1 then, because the next start would calculate those parts again.
-- **A run without a part leaves no file:** `checkpoint_close()` deletes it, because
-  there is nothing to go on with.
+- **Some network drives have no locks.** With `CHECKPOINT_LOCK_NEEDED`, a run is refused there. With
+  `CHECKPOINT_LOCK_OPTIONAL`, it goes on, but two programs with the same file aren't noticed, and
+  write over each other's parts. The next start mostly refuses the file then. To warn your user, ask
+  with the first value, log the sentence of `CHECKPOINT_NO_LOCKS`, and call again with the second.
+- **`checkpoint_add()` has three answers:** the part is in the file (`CHECKPOINT_OK`), it is given
+  but not in the file (`CHECKPOINT_WRITE_FAILED`), or it is refused (`CHECKPOINT_BAD_ARGUMENT`). A
+  refused part, such as one with a line break in a cell, doesn't count, and the run is never
+  complete without it.
+- **A part that couldn't be written is given all the same:** the program has its result, and only
+  the file misses it. No later part is written either, also when there is room again, and each call
+  gives the first reason once more. So a run can be finished on a full disk. `checkpoint_close()`
+  gives that reason too, because the next start would calculate those parts again.
+- **A run without a part leaves no file:** `checkpoint_close()` deletes it, because there is nothing
+  to go on with.
 - **The path has to lead to the run's file until its end.** `checkpoint_close()` and
-  `checkpoint_finish()` return 1 when somebody has deleted, moved or replaced the file, and leave
-  alone what stands there, such as the file of another run. So a program with a relative path
-  doesn't change its folder meanwhile.
+  `checkpoint_finish()` give `CHECKPOINT_REPLACED` when somebody has deleted, moved or replaced the
+  file, and leave alone what stands there, such as the file of another run. So a program with a
+  relative path doesn't change its folder meanwhile.
 - **A symbolic link:** when the path is one, `checkpoint_finish()` deletes the link, and the file
   behind it stays.
 - **After `fork()`,** the child has the open file too. Nobody else gets it before
@@ -283,44 +308,51 @@ The sum is 1.644933942.
   but mostly not yet the disk. They are calculated again. Some file systems leave zero bytes in
   their place. Behind the last line, the library cuts them off. Before a later line, they make the
   file a wrong one, and it is refused.
-- **The whole file is read into the memory** when the run goes on. A device that never ends, such
-  as `/dev/zero`, is refused.
+- **The whole file is read into the memory** when the run goes on. A pipe or a device is refused.
 
 ### Compiling
 
 Save the example as `my_program.c`, and link it with the libraries:
 
 ```bash
-gcc -o my_program my_program.c -lcheckpoint -lcsv -lfile -lstr -llogger -lallocator
+gcc -o my_program my_program.c -lcheckpoint -lcsv -lfile -lstr -lallocator
 ```
 
 ## API
 
-Each function is described in [`include/checkpoint.h`](include/checkpoint.h).
+[`checkpoint.h`](include/checkpoint.h) includes the other three headers, where each function is
+described. Each call that can be refused takes a `struct checkpoint_error` as its last argument,
+which may be NULL.
 
 | Function | What it does |
 |---|---|
-| `enum checkpoint_status checkpoint_count(const char *path, size_t *part_count_out)` | Tells whether a run was stopped, and how many parts its file has: `CHECKPOINT_NONE`, `CHECKPOINT_STOPPED`, or `CHECKPOINT_FAILURE` when the file can't be read and written. |
-| `struct checkpoint* checkpoint_create(const struct checkpoint_run *run)` | Starts the file of a new run; NULL on failure, also when there is a file already. |
-| `struct checkpoint* checkpoint_overwrite(const struct checkpoint_run *run)` | Starts the file of a new run, in the place of an earlier one; NULL on failure, also when another program has the file. |
-| `struct checkpoint* checkpoint_resume(const struct checkpoint_run *run, checkpoint_take_function take_part, void *context)` | Goes on with the file of a run that was stopped, and gives each part to `take_part`; NULL when the file is of another run, is in use, or can't be read and written. |
-| `int checkpoint_has_part(const struct checkpoint *checkpoint, size_t part)` | Tells whether a part was in the file, or was given to `checkpoint_add()`: 1 or 0. |
-| `enum checkpoint_part_status checkpoint_add(struct checkpoint *checkpoint, size_t part, const char *const *cells, size_t cell_count)` | Adds a finished part: `CHECKPOINT_PART_WRITTEN`, which is 0, `CHECKPOINT_PART_REFUSED`, or `CHECKPOINT_PART_NOT_WRITTEN` when it is given, but the file misses it. |
-| `int checkpoint_close(struct checkpoint *checkpoint)` | Closes the file and keeps it, so that the run can go on; a file without a part is deleted. 0 when every part that was given is in the file. |
-| `int checkpoint_finish(struct checkpoint *checkpoint)` | Closes and deletes the file of a complete run; 0 on success. With parts missing, it does what `checkpoint_close()` does, and returns 1. |
+| **[`checkpoint_run.h`](include/checkpoint_run.h)** | |
+| `enum checkpoint_count_status checkpoint_count(path, part_count_out, error)` | Tells whether a run was stopped, and how many parts its file has: `CHECKPOINT_NO_FILE`, `CHECKPOINT_STOPPED_RUN`, or `CHECKPOINT_COUNT_FAILED` when the file can't be read and written. |
+| `struct checkpoint* checkpoint_create(run, error)` | Starts the file of a new run; NULL when it is refused, also when there is a file already. |
+| `struct checkpoint* checkpoint_overwrite(run, error)` | Starts the file of a new run, in the place of an earlier one; NULL when it is refused, also when another program has the file. |
+| `struct checkpoint* checkpoint_resume(run, take_part, context, error)` | Goes on with the file of a run that was stopped, and gives each part to `take_part`; NULL when the file is of another run, is in use, or can't be read and written. |
+| `enum checkpoint_status checkpoint_close(&checkpoint, error)` | Closes the file and keeps it, so that the run can go on; a file without a part is deleted. `CHECKPOINT_OK` when every part that was given is in the file. |
+| `enum checkpoint_status checkpoint_finish(&checkpoint, error)` | Closes and deletes the file of a complete run. With parts missing, it does what `checkpoint_close()` does, and gives `CHECKPOINT_INCOMPLETE`. |
+| **[`checkpoint_parts.h`](include/checkpoint_parts.h)** | |
+| `bool checkpoint_has_part(checkpoint, part)` | Tells whether a part was in the file, or was given to `checkpoint_add()`. |
+| `enum checkpoint_status checkpoint_add(checkpoint, part, cells, cell_count, error)` | Adds a finished part. |
+| **[`checkpoint_status_codes.h`](include/checkpoint_status_codes.h)** | |
+| `const char* checkpoint_status_text(status)` | Gives a sentence for a status. |
+| `void checkpoint_error_text(error, path, text_out)` | Writes the whole sentence of an error, with the path and the line, into `CHECKPOINT_ERROR_TEXT_SIZE` bytes. |
 
-`struct checkpoint_run` has the path of the file, the values that the results
-depend on, the number of parts, and the most cells of a part. `struct
-checkpoint_value` is a name and a text. `struct checkpoint` is opaque.
+`struct checkpoint_run` has the path of the file, the values that the results depend on, the number
+of parts, the most cells of a part, and whether the run needs a lock. `struct checkpoint_value` is a
+name and a text. `struct checkpoint` is opaque.
 
 ## How it is built
 
-Each file of `src/` is one part, and each one calls only those above it. The first four are for the
-library itself:
+Each file of `src/` is one part, and each one calls only those above it. All but the last four are
+for the library itself:
 
 | File | What it does |
 |---|---|
-| `messages.c` | sends a reason to liblogger, with the end of the path when it is about a file |
+| `status_codes.c` | has a sentence for each status |
+| `error.c` | fills the error of a caller, and writes its sentence with the end of the path |
 | `run_values.c` | checks what the caller says about a run, writes its values as the first lines of the file, and compares them with those of an earlier file |
 | `run_file.c` | has the file of a run: starts it, opens it so that no other program has it, reads its complete lines, and cuts off the piece behind them |
 | `parts.c` | has the line of a part: checks its cells, writes it, reads it again, and counts the lines. It knows nothing about the run |

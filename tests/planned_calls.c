@@ -15,15 +15,21 @@
 
 /**
  * @file planned_calls.c
- * @brief Replaces six functions of libfile, and fseek(), so that a test can let them fail, or
- *   let another program do something in the middle of a call.
+ * @brief Replaces eight functions of libfile, so that a test can let them fail, or let another
+ *   program do something in the middle of a call.
  */
 
-#include <errno.h>
+/**
+ * For fileno(), which C11 doesn't have.
+ */
+#define _POSIX_C_SOURCE 200809L
+
+#include <stdbool.h>
 #include <stdio.h>
-#include <filehelper.h>
+#include <sys/file.h>
+#include <file.h>
+#include "checked_files.h"
 #include "planned_calls.h"
-#include "test_files.h"
 
 /**
  * The plan of the test that runs, and what has come of it so far.
@@ -32,48 +38,159 @@ static struct call_plan current_plan;
 static struct call_report current_report;
 
 /**
- * Call libfile's own file_lock().
+ * Call libfile's own file_update_locked().
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param FILE **stream_out
+ *   Receives the open file, or NULL.
+ * @param int *system_error_out
+ *   Receives the number of the system.
+ *
+ * @return enum file_status
+ *   The answer of libfile.
+ */
+enum file_status __real_file_update_locked(const char *path, FILE **stream_out, int *system_error_out);
+
+/**
+ * Open a file with its lock, unless the plan has another answer, and let another program work.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param FILE **stream_out
+ *   Receives the open file, or NULL.
+ * @param int *system_error_out
+ *   Receives the number of the system.
+ *
+ * @return enum file_status
+ *   The answer of libfile or of the plan.
+ */
+enum file_status __wrap_file_update_locked(const char *path, FILE **stream_out, int *system_error_out);
+
+/**
+ * Call libfile's own file_update().
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param FILE **stream_out
+ *   Receives the open file, or NULL.
+ * @param int *system_error_out
+ *   Receives the number of the system.
+ *
+ * @return enum file_status
+ *   The answer of libfile.
+ */
+enum file_status __real_file_update(const char *path, FILE **stream_out, int *system_error_out);
+
+/**
+ * Open a file without a lock, and count it.
+ *
+ * @param const char *path
+ *   The path of the file.
+ * @param FILE **stream_out
+ *   Receives the open file, or NULL.
+ * @param int *system_error_out
+ *   Receives the number of the system.
+ *
+ * @return enum file_status
+ *   The answer of libfile or of the plan.
+ */
+enum file_status __wrap_file_update(const char *path, FILE **stream_out, int *system_error_out);
+
+/**
+ * Call libfile's own file_draft_has_lock().
+ *
+ * @param const struct file_draft *draft
+ *   The unfinished file.
+ *
+ * @return bool
+ *   True when it has.
+ */
+bool __real_file_draft_has_lock(const struct file_draft *draft);
+
+/**
+ * Tell whether a draft has its lock, unless the plan says that it has none.
+ *
+ * @param const struct file_draft *draft
+ *   The unfinished file.
+ *
+ * @return bool
+ *   True when it has.
+ */
+bool __wrap_file_draft_has_lock(const struct file_draft *draft);
+
+/**
+ * Call libfile's own file_read_rest().
  *
  * @param FILE *stream
  *   The open file.
+ * @param size_t max_length
+ *   The most bytes.
+ * @param char **bytes_out
+ *   Receives the bytes, or NULL.
+ * @param size_t *length_out
+ *   Receives their number.
+ * @param int *system_error_out
+ *   Receives the number of the system.
  *
- * @return int
- *   0 on success; otherwise 1, with the reason in errno.
+ * @return enum file_status
+ *   The answer of libfile.
  */
-int __real_file_lock(FILE *stream);
+enum file_status __real_file_read_rest(FILE *stream, size_t max_length, char **bytes_out, size_t *length_out, int *system_error_out);
 
 /**
- * Do what the plan says for a call of file_lock().
+ * Read a file, unless the plan has an error for it, and let another program work before.
  *
  * @param FILE *stream
  *   The open file.
+ * @param size_t max_length
+ *   The most bytes.
+ * @param char **bytes_out
+ *   Receives the bytes, or NULL.
+ * @param size_t *length_out
+ *   Receives their number.
+ * @param int *system_error_out
+ *   Receives the number of the system.
  *
- * @return int
- *   0 on success; otherwise 1, with the reason in errno.
+ * @return enum file_status
+ *   The answer of libfile or of the plan.
  */
-int __wrap_file_lock(FILE *stream);
+enum file_status __wrap_file_read_rest(FILE *stream, size_t max_length, char **bytes_out, size_t *length_out, int *system_error_out);
 
 /**
- * Call libfile's own file_delete().
+ * Call libfile's own file_draft_finish_open().
  *
- * @param const char *path
- *   Its path.
+ * @param struct file_draft **draft
+ *   The address of the unfinished file.
+ * @param enum file_sync sync
+ *   Whether to wait until the file is on the disk.
+ * @param FILE **stream_out
+ *   Receives the open file, or NULL.
+ * @param int *system_error_out
+ *   Receives the number of the system.
  *
- * @return int
- *   0 on success; otherwise 1, with the reason in errno.
+ * @return enum file_status
+ *   The answer of libfile.
  */
-int __real_file_delete(const char *path);
+enum file_status __real_file_draft_finish_open(struct file_draft **draft, enum file_sync sync, FILE **stream_out, int *system_error_out);
 
 /**
- * Delete a file, unless the plan has an error for it, and count it when nobody has locked it.
+ * Give the run's file its name, unless the plan has an error for it. Both files have to be locked
+ * by then, the unfinished one and an earlier one.
  *
- * @param const char *path
- *   Its path.
+ * @param struct file_draft **draft
+ *   The address of the unfinished file.
+ * @param enum file_sync sync
+ *   Whether to wait until the file is on the disk.
+ * @param FILE **stream_out
+ *   Receives the open file, or NULL.
+ * @param int *system_error_out
+ *   Receives the number of the system.
  *
- * @return int
- *   0 on success; otherwise 1, with the reason in errno.
+ * @return enum file_status
+ *   The answer of libfile or of the plan.
  */
-int __wrap_file_delete(const char *path);
+enum file_status __wrap_file_draft_finish_open(struct file_draft **draft, enum file_sync sync, FILE **stream_out, int *system_error_out);
 
 /**
  * Call libfile's own file_cut().
@@ -82,11 +199,13 @@ int __wrap_file_delete(const char *path);
  *   The open file.
  * @param size_t length
  *   How many bytes stay.
+ * @param int *system_error_out
+ *   Receives the number of the system.
  *
- * @return int
- *   0 on success; otherwise 1, with the reason in errno.
+ * @return enum file_status
+ *   The answer of libfile.
  */
-int __real_file_cut(FILE *stream, size_t length);
+enum file_status __real_file_cut(FILE *stream, size_t length, int *system_error_out);
 
 /**
  * Cut a file, unless the plan has an error for it.
@@ -95,113 +214,65 @@ int __real_file_cut(FILE *stream, size_t length);
  *   The open file.
  * @param size_t length
  *   How many bytes stay.
+ * @param int *system_error_out
+ *   Receives the number of the system.
  *
- * @return int
- *   0 on success; otherwise 1, with the reason in errno.
+ * @return enum file_status
+ *   The answer of libfile or of the plan.
  */
-int __wrap_file_cut(FILE *stream, size_t length);
+enum file_status __wrap_file_cut(FILE *stream, size_t length, int *system_error_out);
 
 /**
- * Call libfile's own file_draft_finish_open().
+ * Call libfile's own file_delete().
  *
- * @param struct file_draft *draft
- *   The unfinished file.
- * @param enum file_sync sync
- *   Whether to wait until the file is on the disk.
+ * @param const char *path
+ *   Its path.
+ * @param int *system_error_out
+ *   Receives the number of the system.
  *
- * @return FILE*
- *   The open file; NULL on failure, with the reason in errno.
+ * @return enum file_status
+ *   The answer of libfile.
  */
-FILE* __real_file_draft_finish_open(struct file_draft *draft, enum file_sync sync);
+enum file_status __real_file_delete(const char *path, int *system_error_out);
 
 /**
- * Give the run's file its name, unless the plan has an error for it. Both files have to be
- * locked by then, the unfinished one and an earlier one.
+ * Delete a file, unless the plan has an error for it, and count it when nobody has locked it.
  *
- * @param struct file_draft *draft
- *   The unfinished file.
- * @param enum file_sync sync
- *   Whether to wait until the file is on the disk.
+ * @param const char *path
+ *   Its path.
+ * @param int *system_error_out
+ *   Receives the number of the system.
  *
- * @return FILE*
- *   The open file; NULL on failure, with the reason in errno.
+ * @return enum file_status
+ *   The answer of libfile or of the plan.
  */
-FILE* __wrap_file_draft_finish_open(struct file_draft *draft, enum file_sync sync);
+enum file_status __wrap_file_delete(const char *path, int *system_error_out);
 
 /**
  * Call libfile's own file_close().
  *
  * @param FILE *stream
  *   The open file.
+ * @param int *system_error_out
+ *   Receives the number of the system.
  *
- * @return int
- *   0 on success; otherwise 1, with the reason in errno.
+ * @return enum file_status
+ *   The answer of libfile.
  */
-int __real_file_close(FILE *stream);
+enum file_status __real_file_close(FILE *stream, int *system_error_out);
 
 /**
  * Close a file, and say what the plan says.
  *
  * @param FILE *stream
  *   The open file.
+ * @param int *system_error_out
+ *   Receives the number of the system.
  *
- * @return int
- *   0 on success; otherwise 1, with the reason in errno.
+ * @return enum file_status
+ *   The answer of libfile or of the plan.
  */
-int __wrap_file_close(FILE *stream);
-
-/**
- * Call libfile's own file_update().
- *
- * @param const char *path
- *   Its path.
- *
- * @return FILE*
- *   The open file; NULL when there is none or it can't be opened, with the reason in errno.
- */
-FILE* __real_file_update(const char *path);
-
-/**
- * Open a file to read and to write it, and then do what the plan says.
- *
- * @param const char *path
- *   Its path.
- *
- * @return FILE*
- *   The open file; NULL when there is none or it can't be opened, with the reason in errno.
- */
-FILE* __wrap_file_update(const char *path);
-
-/**
- * Call C's own fseek().
- *
- * @param FILE *stream
- *   The open file.
- * @param long offset
- *   The place, counted from the origin.
- * @param int origin
- *   SEEK_SET, SEEK_CUR or SEEK_END.
- *
- * @return int
- *   0 on success; otherwise another number, with the reason in errno.
- */
-int __real_fseek(FILE *stream, long offset, int origin);
-
-/**
- * Do what the plan says for a call of fseek().
- *
- * @param FILE *stream
- *   The open file.
- * @param long offset
- *   The place, counted from the origin.
- * @param int origin
- *   SEEK_SET, SEEK_CUR or SEEK_END.
- *
- * @return int
- *   0 on success; otherwise another number, with the reason in errno.
- */
-int __wrap_fseek(FILE *stream, long offset, int origin);
-
+enum file_status __wrap_file_close(FILE *stream, int *system_error_out);
 /** {@inheritdoc} */
 void planned_calls_start(struct call_plan plan) {
   current_plan = plan;
@@ -210,51 +281,83 @@ void planned_calls_start(struct call_plan plan) {
 
 /** {@inheritdoc} */
 struct call_report planned_calls_stop(void) {
-  current_plan = (struct call_plan){.lock_number = 0};
+  current_plan = (struct call_plan){.lock_error = 0};
   return current_report;
 }
 
-/** {@inheritdoc} */
-int planned_calls_lock_for_other(FILE *stream) {
-  return __real_file_lock(stream);
+/**
+ * Let another program work, when the plan has one.
+ *
+ * @param other_program_function program
+ *   What it does, or NULL.
+ */
+static void run_program(other_program_function program) {
+  if (program != NULL) {
+    current_report.wrong_count += program();
+  }
+}
+
+/**
+ * Give an answer of the plan.
+ *
+ * @param enum file_status status
+ *   The status.
+ * @param int system_error
+ *   The number of the system.
+ * @param int *system_error_out
+ *   Receives the number. It may be NULL.
+ *
+ * @return enum file_status
+ *   The status.
+ */
+static enum file_status answer_as_planned(enum file_status status, int system_error, int *system_error_out) {
+  if (system_error_out != NULL) {
+    *system_error_out = system_error;
+  }
+  return status;
 }
 
 /** {@inheritdoc} */
-int __wrap_file_lock(FILE *stream) {
+enum file_status __wrap_file_update_locked(const char *path, FILE **stream_out, int *system_error_out) {
   current_report.lock_count++;
-  if (current_report.lock_count == current_plan.lock_number && current_plan.program != NULL) {
-    current_report.wrong_count += current_plan.program();
+  run_program(current_plan.lock_program);
+  enum file_status status = __real_file_update_locked(path, stream_out, system_error_out);
+
+  // A file that isn't there can't be refused for its lock.
+  if (status == FILE_OK && current_plan.lock_status != FILE_OK) {
+    enum file_status close_status = __real_file_close(*stream_out, NULL);
+    current_report.wrong_count += (close_status != FILE_OK);
+    *stream_out = NULL;
+    return answer_as_planned(current_plan.lock_status, current_plan.lock_error, system_error_out);
   }
-  if (current_plan.lock_error != 0 && current_report.lock_count >= current_plan.lock_number) {
-    errno = current_plan.lock_error;
-    return 1;
-  }
-  return __real_file_lock(stream);
+
+  // The other program starts a run too, which looks for a file itself.
+  other_program_function program = current_plan.look_program;
+  current_plan.look_program = NULL;
+  run_program(program);
+  return status;
 }
 
 /** {@inheritdoc} */
-FILE* __wrap_file_update(const char *path) {
-  FILE *stream = __real_file_update(path);
-  int error = errno;
-  current_report.look_count++;
-  if (current_report.look_count == 1 && current_plan.look_program != NULL) {
-    current_report.wrong_count += current_plan.look_program();
-  }
-  errno = error; // The library asks for the reason.
-  return stream;
+enum file_status __wrap_file_update(const char *path, FILE **stream_out, int *system_error_out) {
+  current_report.plain_count++;
+  return __real_file_update(path, stream_out, system_error_out);
 }
 
 /** {@inheritdoc} */
-int __wrap_fseek(FILE *stream, long offset, int origin) {
-  current_report.seek_count++;
-  if (current_report.seek_count == current_plan.seek_number && current_plan.seek_program != NULL) {
-    current_report.wrong_count += current_plan.seek_program();
+bool __wrap_file_draft_has_lock(const struct file_draft *draft) {
+  return __real_file_draft_has_lock(draft) && !current_plan.is_draft_unlocked;
+}
+
+/** {@inheritdoc} */
+enum file_status __wrap_file_read_rest(FILE *stream, size_t max_length, char **bytes_out, size_t *length_out, int *system_error_out) {
+  run_program(current_plan.read_program);
+  if (current_plan.read_error != 0) {
+    *bytes_out = NULL;
+    *length_out = 0;
+    return answer_as_planned(FILE_READ_FAILED, current_plan.read_error, system_error_out);
   }
-  if (current_plan.seek_error != 0 && current_report.seek_count == current_plan.seek_number) {
-    errno = current_plan.seek_error;
-    return -1;
-  }
-  return __real_fseek(stream, offset, origin);
+  return __real_file_read_rest(stream, max_length, bytes_out, length_out, system_error_out);
 }
 
 /**
@@ -268,52 +371,55 @@ static void count_unlocked_file(const char *path) {
   if (stream == NULL) {
     return;
   }
-  if (__real_file_lock(stream) == 0) {
+  int descriptor = fileno(stream);
+  if (flock(descriptor, LOCK_EX | LOCK_NB) == 0) {
     current_report.unlocked_count++;
   }
   (void)fclose(stream); // It was only read.
 }
 
 /** {@inheritdoc} */
-int __wrap_file_delete(const char *path) {
+enum file_status __wrap_file_delete(const char *path, int *system_error_out) {
   count_unlocked_file(path);
   if (current_plan.delete_error != 0) {
-    errno = current_plan.delete_error;
-    return 1;
+    return answer_as_planned(FILE_WRITE_FAILED, current_plan.delete_error, system_error_out);
   }
-  return __real_file_delete(path);
+  return __real_file_delete(path, system_error_out);
 }
 
 /** {@inheritdoc} */
-int __wrap_file_cut(FILE *stream, size_t length) {
+enum file_status __wrap_file_cut(FILE *stream, size_t length, int *system_error_out) {
   if (current_plan.cut_error != 0) {
-    errno = current_plan.cut_error;
-    return 1;
+    return answer_as_planned(FILE_WRITE_FAILED, current_plan.cut_error, system_error_out);
   }
-  return __real_file_cut(stream, length);
+  return __real_file_cut(stream, length, system_error_out);
 }
 
 /** {@inheritdoc} */
-int __wrap_file_close(FILE *stream) {
-  int status = __real_file_close(stream);
+enum file_status __wrap_file_close(FILE *stream, int *system_error_out) {
+  enum file_status status = __real_file_close(stream, system_error_out);
   if (current_plan.close_error != 0) {
-    errno = current_plan.close_error;
-    return 1;
+    return answer_as_planned(FILE_WRITE_FAILED, current_plan.close_error, system_error_out);
   }
   return status;
 }
 
 /** {@inheritdoc} */
-FILE* __wrap_file_draft_finish_open(struct file_draft *draft, enum file_sync sync) {
+enum file_status __wrap_file_draft_finish_open(struct file_draft **draft, enum file_sync sync, FILE **stream_out, int *system_error_out) {
   count_unlocked_file(TEST_NEW_PATH);
   count_unlocked_file(TEST_PATH);
   if (sync != FILE_SYNCED) {
     current_report.unsynced_count++;
   }
   if (current_plan.name_error != 0) {
-    (void)file_draft_abandon(draft); // The test notices an unfinished file that stays.
-    errno = current_plan.name_error;
-    return NULL;
+    enum file_status abandon_status = file_draft_abandon(draft, NULL);
+    current_report.wrong_count += (abandon_status != FILE_OK);
+    *stream_out = NULL;
+    return answer_as_planned(FILE_WRITE_FAILED, current_plan.name_error, system_error_out);
   }
-  return __real_file_draft_finish_open(draft, sync);
+  enum file_status status = __real_file_draft_finish_open(draft, sync, stream_out, system_error_out);
+  if (status == FILE_OK && current_plan.folder_error != 0) {
+    return answer_as_planned(FILE_NAME_NOT_SYNCED, current_plan.folder_error, system_error_out);
+  }
+  return status;
 }

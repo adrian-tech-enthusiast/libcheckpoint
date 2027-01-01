@@ -23,15 +23,16 @@
  */
 #define _POSIX_C_SOURCE 200809L
 
+#include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <test.h>
+#include <test_files.h>
 #include "../include/checkpoint.h"
+#include "checked_files.h"
 #include "cut_unit_tests.h"
-#include "kept_messages.h"
-#include "test_files.h"
+#include "test_errors.h"
 #include "test_run.h"
 
 /**
@@ -41,7 +42,13 @@
 #define VALUE_COUNT 2
 
 /**
- * The room for the text of a file, and for a message.
+ * The refusals of a file that was cut off inside its first lines.
+ */
+#define NO_SEED "'" TEST_PATH "' is from another run: it has no value 'seed' at this place."
+#define NO_INPUT "'" TEST_PATH "' is from another run: it has no value 'input' at this place."
+
+/**
+ * The room for the text of a file.
  */
 #define TEXT_SIZE 1024
 
@@ -113,19 +120,18 @@ static struct cut_file cut_whole_file(size_t length, size_t zero_count) {
  * @param const struct cut_file *cut
  *   The file.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int refuse_cut_values(const struct cut_file *cut) {
-  const char *missing_name = (cut->line_count == 0) ? "seed" : "input";
-  char expected[TEXT_SIZE];
-  (void)snprintf(expected, sizeof(expected), MESSAGE_START "'" TEST_PATH "' is from another run: it has no value '%s' at this place.\n", missing_name);
+static size_t refuse_cut_values(const struct cut_file *cut) {
+  const char *text = (cut->line_count == 0) ? NO_SEED : NO_INPUT;
+  const struct expected_error expected = {CHECKPOINT_OTHER_RUN, CHECKPOINT_STEP_CHECK, 0, 0, text};
+  struct checkpoint_error error = test_errors_spoil();
   struct taken_parts parts = {.count = 0};
-  int wrong_count = unit_test_write_file(TEST_PATH, cut->bytes, cut->length);
-  wrong_count += kept_messages_start();
-  wrong_count += (test_run_resume_wide(&parts) != NULL);
-  wrong_count += !kept_messages_are(expected);
-  wrong_count += !test_files_are_bytes(cut->bytes, cut->length);
+  size_t wrong_count = unit_test_write_bytes(TEST_PATH, cut->bytes, cut->length);
+  wrong_count += (test_run_resume_wide(&parts, &error) != NULL);
+  wrong_count += !test_errors_has(&error, TEST_PATH, &expected);
+  wrong_count += !checked_files_are_bytes(cut->bytes, cut->length);
   return wrong_count;
 }
 
@@ -156,18 +162,18 @@ static void expect_complete_parts(const struct cut_file *cut, const char **expec
  * @param const char *const *expected
  *   The cells of each part, as struct taken_parts has them; NULL for a part that isn't there.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int compare_parts(const struct checkpoint *checkpoint, const struct taken_parts *parts, const char *const *expected) {
-  int wrong_count = 0;
+static size_t compare_parts(const struct checkpoint *checkpoint, const struct taken_parts *parts, const char *const *expected) {
+  size_t wrong_count = 0;
   size_t expected_count = 0;
   for (size_t part = 0; part < WIDE_PART_COUNT; part++) {
-    int is_given = (expected[part] != NULL);
-    const char *cells = (is_given != 0) ? expected[part] : "";
+    bool is_given = (expected[part] != NULL);
+    const char *cells = is_given ? expected[part] : "";
     wrong_count += (checkpoint_has_part(checkpoint, part) != is_given);
     wrong_count += (strcmp(parts->cells[part], cells) != 0);
-    expected_count += (is_given != 0) ? 1 : 0;
+    expected_count += is_given ? 1 : 0;
   }
   return wrong_count + (parts->count != expected_count);
 }
@@ -181,26 +187,26 @@ static int compare_parts(const struct checkpoint *checkpoint, const struct taken
  * @param const char *new_cell
  *   The only cell of the new part.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int go_on_twice(const struct cut_file *cut, const char *new_cell) {
+static size_t go_on_twice(const struct cut_file *cut, const char *new_cell) {
   const char *expected[WIDE_PART_COUNT] = {NULL};
   expect_complete_parts(cut, expected);
   struct taken_parts parts = {.count = 0};
-  struct checkpoint *checkpoint = test_run_resume_wide(&parts);
-  int wrong_count = compare_parts(checkpoint, &parts, expected);
-  wrong_count += !test_files_are(cut->lines);
-  wrong_count += (checkpoint_add(checkpoint, NEW_PART, &new_cell, 1) != CHECKPOINT_PART_WRITTEN);
-  wrong_count += checkpoint_close(checkpoint);
+  struct checkpoint *checkpoint = test_run_resume_wide(&parts, NULL);
+  size_t wrong_count = compare_parts(checkpoint, &parts, expected);
+  wrong_count += !checked_files_are(cut->lines);
+  wrong_count += (checkpoint_add(checkpoint, NEW_PART, &new_cell, 1, NULL) != CHECKPOINT_OK);
+  wrong_count += (checkpoint_close(&checkpoint, NULL) != CHECKPOINT_OK);
 
   char new_cells[CELLS_SIZE];
   (void)snprintf(new_cells, sizeof(new_cells), "%s|", new_cell);
   expected[NEW_PART] = new_cells;
   struct taken_parts next_parts = {.count = 0};
-  checkpoint = test_run_resume_wide(&next_parts);
+  checkpoint = test_run_resume_wide(&next_parts, NULL);
   wrong_count += compare_parts(checkpoint, &next_parts, expected);
-  return wrong_count + checkpoint_close(checkpoint);
+  return wrong_count + (checkpoint_close(&checkpoint, NULL) != CHECKPOINT_OK);
 }
 
 /**
@@ -212,21 +218,21 @@ static int go_on_twice(const struct cut_file *cut, const char *new_cell) {
  * @param const char *new_cell
  *   The only cell of the new part.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int go_on_with_cut_parts(const struct cut_file *cut, const char *new_cell) {
+static size_t go_on_with_cut_parts(const struct cut_file *cut, const char *new_cell) {
   char expected[TEXT_SIZE + CELLS_SIZE];
   (void)snprintf(expected, sizeof(expected), "%s2,%s\n", cut->lines, new_cell);
   struct stat before = {.st_ino = 0};
   struct stat after = {.st_ino = 0};
   size_t count = 99;
-  int wrong_count = unit_test_write_file(TEST_PATH, cut->bytes, cut->length);
+  size_t wrong_count = unit_test_write_bytes(TEST_PATH, cut->bytes, cut->length);
   wrong_count += (stat(TEST_PATH, &before) != 0);
-  wrong_count += (checkpoint_count(TEST_PATH, &count) != CHECKPOINT_STOPPED);
+  wrong_count += (checkpoint_count(TEST_PATH, &count, NULL) != CHECKPOINT_STOPPED_RUN);
   wrong_count += (count != cut->line_count - VALUE_COUNT);
   wrong_count += go_on_twice(cut, new_cell);
-  wrong_count += !test_files_are(expected);
+  wrong_count += !checked_files_are(expected);
   wrong_count += (stat(TEST_PATH, &after) != 0);
   return wrong_count + (after.st_ino != before.st_ino);
 }
@@ -239,12 +245,12 @@ static int go_on_with_cut_parts(const struct cut_file *cut, const char *new_cell
  * @param size_t zero_count
  *   How many zeros a power failure leaves behind them.
  *
- * @return int
+ * @return size_t
  *   0 when it is right; otherwise 1, and a line says which file it is.
  */
-static int check_cut_file(size_t length, size_t zero_count) {
+static size_t check_cut_file(size_t length, size_t zero_count) {
   struct cut_file cut = cut_whole_file(length, zero_count);
-  int wrong_count = 0;
+  size_t wrong_count = 0;
   if (cut.line_count < VALUE_COUNT) {
     wrong_count = refuse_cut_values(&cut);
   } else {
@@ -259,14 +265,15 @@ static int check_cut_file(size_t length, size_t zero_count) {
 }
 
 /** {@inheritdoc} */
-int run_cut_unit_tests(void) {
+size_t run_cut_unit_tests(void) {
   static const size_t zero_counts[] = {0, 1, 20};
-  int wrong_count = 0;
+  size_t wrong_count = 0;
   for (size_t length = 0; length < sizeof(WHOLE_TEXT); length++) {
     for (size_t i = 0; i < sizeof(zero_counts) / sizeof(zero_counts[0]); i++) {
       wrong_count += check_cut_file(length, zero_counts[i]);
     }
   }
-  int failure_count = unit_test_report("checkpoint_resume()", wrong_count == 0, "a file that is cut after each of its bytes, with and without zeros behind it");
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  size_t failure_count = unit_test_report("checkpoint_resume()", "a file that is cut after each of its bytes, with and without zeros behind it", wrong_count == 0);
+  checked_files_clear(); // The last test's file.
+  return failure_count;
 }

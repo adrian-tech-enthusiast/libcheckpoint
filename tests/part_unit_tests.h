@@ -21,12 +21,14 @@
 #ifndef PART_UNIT_TESTS_H
 #define PART_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of the parts.
  *
- * @return int
- *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_part_unit_tests(void);
+size_t run_part_unit_tests(void);
 
 #endif // PART_UNIT_TESTS_H

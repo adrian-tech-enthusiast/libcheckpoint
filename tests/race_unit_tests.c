@@ -24,15 +24,14 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <test.h>
 #include "../include/checkpoint.h"
-#include "kept_messages.h"
+#include "checked_files.h"
 #include "planned_calls.h"
 #include "race_unit_tests.h"
-#include "test_files.h"
+#include "test_errors.h"
 #include "test_run.h"
 
 /**
@@ -48,28 +47,29 @@
 #define LATE_PART "2,late\n"
 
 /**
- * The second start, while the first one looks for an earlier file.
+ * The second start, while the first one looks for an earlier file, and why it was refused.
  */
 static struct checkpoint *second_run;
+static struct checkpoint_error second_error;
 
 /**
  * Put another file in the place of the run's: an other_program_function.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int replace_file(void) {
-  int wrong_count = (unlink(TEST_PATH) != 0); // The library has it open, so the next one is another file.
-  return wrong_count + test_files_write(OTHER_TEXT);
+static size_t replace_file(void) {
+  size_t wrong_count = (unlink(TEST_PATH) != 0); // The library has it open, so the next one is another file.
+  return wrong_count + checked_files_write(OTHER_TEXT);
 }
 
 /**
  * Add a part to the run's file: an other_program_function.
  *
- * @return int
+ * @return size_t
  *   How many things were wrong.
  */
-static int add_late_part(void) {
+static size_t add_late_part(void) {
   FILE *stream = fopen(TEST_PATH, "ab");
   if (stream == NULL) {
     return 1;
@@ -83,17 +83,18 @@ static int add_late_part(void) {
  * Start the same run a second time: an other_program_function. Whether it gets the file, the
  * test sees in second_run.
  *
- * @return int
+ * @return size_t
  *   0.
  */
-static int start_second_run(void) {
-  second_run = checkpoint_create(&short_run);
+static size_t start_second_run(void) {
+  second_error = test_errors_spoil();
+  second_run = checkpoint_create(&short_run, &second_error);
   return 0;
 }
 
 /**
  * Count the parts of a file while another program does something with it, between the opening
- * and the end of the reading.
+ * and the reading.
  *
  * @param struct call_plan plan
  *   What it does, and when.
@@ -104,20 +105,20 @@ static int start_second_run(void) {
  * @param const char *name
  *   Which check it is.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_count(struct call_plan plan, size_t expected_count, const char *expected_text, const char *name) {
+static size_t check_count(struct call_plan plan, size_t expected_count, const char *expected_text, const char *name) {
   size_t count = 99;
-  int wrong_count = test_files_write(OPENED_TEXT);
+  size_t wrong_count = checked_files_write(OPENED_TEXT);
   planned_calls_start(plan);
-  wrong_count += kept_messages_start();
-  wrong_count += (checkpoint_count(TEST_PATH, &count) != CHECKPOINT_STOPPED);
+  struct checkpoint_error error = test_errors_spoil();
+  wrong_count += (checkpoint_count(TEST_PATH, &count, &error) != CHECKPOINT_STOPPED_RUN);
   wrong_count += (count != expected_count);
-  wrong_count += !kept_messages_are("");
+  wrong_count += !test_errors_is_clear(&error);
   struct call_report report = planned_calls_stop();
   wrong_count += report.wrong_count;
-  return test_files_report("checkpoint_count()", wrong_count, expected_text, name);
+  return checked_files_report("checkpoint_count()", wrong_count, expected_text, name);
 }
 
 /**
@@ -125,53 +126,56 @@ static int check_count(struct call_plan plan, size_t expected_count, const char 
  * The run has the parts of the file that it opened, and learns at its end that another one stands
  * there. That one stays as it is.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_replaced_run(void) {
+static size_t check_replaced_run(void) {
+  static const struct expected_error other_file = {CHECKPOINT_REPLACED, CHECKPOINT_STEP_CHECK, 0, 0, "'" TEST_PATH "' isn't the file of this run any more."};
   struct taken_parts parts = {.count = 0};
-  int wrong_count = test_files_write(OPENED_TEXT);
-  planned_calls_start((struct call_plan){.seek_number = 2, .seek_program = replace_file});
-  wrong_count += kept_messages_start();
-  struct checkpoint *checkpoint = test_run_resume_wide(&parts);
+  size_t wrong_count = checked_files_write(OPENED_TEXT);
+  planned_calls_start((struct call_plan){.read_program = replace_file});
+  struct checkpoint *checkpoint = test_run_resume_wide(&parts, NULL);
   struct call_report report = planned_calls_stop();
   wrong_count += report.wrong_count;
   wrong_count += parts.count != 1 || strcmp(parts.cells[1], "opened|") != 0;
-  wrong_count += (checkpoint_close(checkpoint) != 1);
-  wrong_count += !kept_messages_are(MESSAGE_START "'" TEST_PATH "' isn't the file of this run any more.\n");
-  return test_files_report("checkpoint_resume()", wrong_count, OTHER_TEXT, "the file is replaced behind the opening");
+  struct checkpoint_error error = test_errors_spoil();
+  wrong_count += (checkpoint_close(&checkpoint, &error) != CHECKPOINT_REPLACED);
+  wrong_count += !test_errors_has(&error, TEST_PATH, &other_file);
+  return checked_files_report("checkpoint_resume()", wrong_count, OTHER_TEXT, "the file is replaced behind the opening");
 }
 
 /**
  * Start a run where there is no file, and start it again when the first start has just seen that.
  * One of them gets the file, and the other one is refused.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_two_starts(void) {
-  test_files_clear();
+static size_t check_two_starts(void) {
+  static const struct expected_error in_use = {CHECKPOINT_IN_USE, CHECKPOINT_STEP_CHECK, 0, 0, "'" TEST_PATH "' is in use by this program or another one."};
+  checked_files_clear();
   second_run = NULL;
   planned_calls_start((struct call_plan){.look_program = start_second_run});
-  int wrong_count = kept_messages_start();
-  struct checkpoint *checkpoint = checkpoint_create(&short_run);
+  struct checkpoint_error error = test_errors_spoil();
+  struct checkpoint *checkpoint = checkpoint_create(&short_run, &error);
   struct call_report report = planned_calls_stop();
-  wrong_count += (report.look_count != 1);
+  size_t wrong_count = (report.lock_count != 1);
   wrong_count += checkpoint == NULL || second_run != NULL;
-  wrong_count += !kept_messages_are(MESSAGE_START "'" TEST_PATH "' is in use by this program or another one.\n");
-  int failure_count = test_files_report("checkpoint_create()", wrong_count, SHORT_LINE, "two starts at the same moment, and one gets the file");
-  int close_status = checkpoint_close(checkpoint);
-  close_status += checkpoint_close(second_run);
-  return failure_count + unit_test_report("checkpoint_close()", close_status == 0, "the file of the start that got it");
+  wrong_count += !test_errors_is_clear(&error) || !test_errors_has(&second_error, TEST_PATH, &in_use);
+  size_t failure_count = checked_files_report("checkpoint_create()", wrong_count, SHORT_LINE, "two starts at the same moment, and one gets the file");
+  enum checkpoint_status close_status = checkpoint_close(&checkpoint, NULL);
+  enum checkpoint_status second_status = checkpoint_close(&second_run, NULL);
+  return failure_count + unit_test_report("checkpoint_close()", "the file of the start that got it", close_status == CHECKPOINT_OK && second_status == CHECKPOINT_OK);
 }
 
 /** {@inheritdoc} */
-int run_race_unit_tests(void) {
-  const struct call_plan replaced = {.seek_number = 2, .seek_program = replace_file};
-  const struct call_plan grown = {.seek_number = 3, .seek_program = add_late_part};
-  int failure_count = check_count(replaced, 1, OTHER_TEXT, "the file is replaced behind the opening, and the opened one counts");
-  failure_count += check_count(grown, 2, OPENED_TEXT LATE_PART, "a part is added between the question for the length and the reading");
+size_t run_race_unit_tests(void) {
+  const struct call_plan replaced = {.read_program = replace_file};
+  const struct call_plan grown = {.read_program = add_late_part};
+  size_t failure_count = check_count(replaced, 1, OTHER_TEXT, "the file is replaced behind the opening, and the opened one counts");
+  failure_count += check_count(grown, 2, OPENED_TEXT LATE_PART, "a part is added between the opening and the reading");
   failure_count += check_replaced_run();
   failure_count += check_two_starts();
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  checked_files_clear(); // The last test's file.
+  return failure_count;
 }

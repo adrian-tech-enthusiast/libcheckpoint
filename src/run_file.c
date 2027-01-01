@@ -20,333 +20,241 @@
 
 #include <errno.h>
 #include <stddef.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <allocator.h>
-#include <filehelper.h>
-#include "messages.h"
+#include <file.h>
+#include "error.h"
 #include "run_file.h"
 
 /**
- * What came of the opening of a file.
- */
-enum opening {
-
-  /**
-   * It is open, and nobody else can use it.
-   */
-  OPENING_LOCKED,
-
-  /**
-   * It is open, but its drive gives no lock.
-   */
-  OPENING_WITHOUT_LOCK,
-
-  /**
-   * There is no file.
-   */
-  OPENING_NO_FILE,
-
-  /**
-   * It can't be used. The reason is logged.
-   */
-  OPENING_FAILED,
-};
-
-/**
- * Warn that a run goes on without a lock, and say why.
+ * Say that somebody has the file already.
  *
- * @param const char *path
- *   The path of its file.
- * @param int error_number
- *   The error of file_lock(). It is ENOLCK for a drive without locks, such as some network drives.
+ * @param struct checkpoint_error *error
+ *   Receives the reason. It may be NULL.
+ *
+ * @return enum checkpoint_status
+ *   CHECKPOINT_IN_USE.
  */
-static void warn_without_lock(const char *path, int error_number) {
-  if (error_number == ENOLCK) {
-    checkpoint_internal_warn_about_file(path, " has no lock, because its drive gives none. Another program that uses it isn't noticed.");
-    return;
-  }
-  checkpoint_internal_warn_about_lock(path, error_number);
+static enum checkpoint_status refuse_file_in_use(struct checkpoint_error *error) {
+  return checkpoint_internal_refuse(error, CHECKPOINT_IN_USE, CHECKPOINT_STEP_CHECK, "is in use by this program or another one");
 }
 
 /**
- * Log that somebody has the file already.
+ * Say that the drive gives no lock to a run that needs one.
  *
- * @param const char *path
- *   The path of the file.
+ * @param struct checkpoint_error *error
+ *   Receives the reason. It may be NULL.
+ *
+ * @return enum checkpoint_status
+ *   CHECKPOINT_NO_LOCKS.
  */
-static void log_file_in_use(const char *path) {
-  checkpoint_internal_log_about_file(path, " is in use by this program or another one.");
+static enum checkpoint_status refuse_without_lock(struct checkpoint_error *error) {
+  return checkpoint_internal_refuse(error, CHECKPOINT_NO_LOCKS, CHECKPOINT_STEP_CHECK, "can't be locked, because its drive gives no locks. Another program that uses it isn't noticed");
 }
 
 /**
- * Make sure that a path still leads to its file, which is locked by now. Between the opening and
- * the lock, another program can have finished with the file and taken it away. Its lock is gone
- * then, but this isn't the run's file any more.
+ * Say why a file wasn't opened.
  *
- * @param FILE *stream
- *   The open file.
- * @param const char *path
- *   Its path.
+ * @param enum file_status status
+ *   The answer of libfile.
+ * @param int system_error
+ *   The number of the system that came with it.
+ * @param struct checkpoint_error *error
+ *   Receives the reason. It may be NULL.
  *
- * @return int
- *   0 when it does; otherwise 1, with the reason logged.
+ * @return enum checkpoint_status
+ *   The status that says the same.
  */
-static int check_place(FILE *stream, const char *path) {
-  errno = 0;
-  if (file_is_at(stream, path)) {
-    return 0;
+static enum checkpoint_status refuse_to_open(enum file_status status, int system_error, struct checkpoint_error *error) {
+  if (status == FILE_IN_USE) {
+    return refuse_file_in_use(error);
   }
-  if (errno == 0 || errno == ENOENT) {
-    checkpoint_internal_log_about_file(path, " was taken away while it was opened. Try again.");
-    return 1;
+  if (status == FILE_NO_LOCKS) {
+    return refuse_without_lock(error);
   }
-  checkpoint_internal_log_system_error("cannot find ", path, errno);
-  return 1;
-}
-
-/**
- * Lock an open file, so that no other program can use it until it is closed.
- *
- * @param FILE *stream
- *   The open file. It stays open, also when it can't be used.
- * @param const char *path
- *   Its path.
- *
- * @return enum opening
- *   What came of it. There is a file, so it isn't OPENING_NO_FILE.
- */
-static enum opening lock_file(FILE *stream, const char *path) {
-  if (file_lock(stream) != 0) {
-    if (errno == ENOLCK) {
-      return OPENING_WITHOUT_LOCK;
-    }
-    if (errno == EWOULDBLOCK) {
-      log_file_in_use(path);
-      return OPENING_FAILED;
-    }
-    checkpoint_internal_log_system_error("cannot lock ", path, errno);
-    return OPENING_FAILED;
+  if (status == FILE_REPLACED) {
+    return checkpoint_internal_refuse(error, CHECKPOINT_REPLACED, CHECKPOINT_STEP_CHECK, "was taken away while it was opened. Try again");
   }
-  return (check_place(stream, path) == 0) ? OPENING_LOCKED : OPENING_FAILED;
+  enum checkpoint_status refusal = (status == FILE_MISSING) ? CHECKPOINT_MISSING : CHECKPOINT_READ_FAILED;
+  return checkpoint_internal_refuse_system(error, refusal, CHECKPOINT_STEP_OPEN, status, system_error);
 }
 
 /** {@inheritdoc} */
-int checkpoint_internal_open_file(const char *path, FILE **stream_out) {
-  *stream_out = NULL;
-
+enum checkpoint_status checkpoint_internal_open_file(const char *path, FILE **stream_out, struct checkpoint_error *error) {
   // To read and to write: a run can only go on with such a file. A pipe opens at once then,
   // and doesn't wait for a program at its other end.
-  FILE *stream = file_update(path);
-  if (stream == NULL && errno == ENOENT) {
-    return 0;
-  }
-  if (stream == NULL) {
-    checkpoint_internal_log_system_error("cannot open ", path, errno);
-    return 1;
+  int system_error = 0;
+  enum file_status status = file_update(path, stream_out, &system_error);
+  if (status != FILE_OK) {
+    return refuse_to_open(status, system_error, error);
   }
 
-  // A pipe has no place to go to. Reading it would never end, because this stream could
-  // still write into it.
-  if (fseek(stream, 0, SEEK_SET) != 0) {
-    checkpoint_internal_log_system_error("cannot open ", path, errno);
-    (void)file_close(stream); // Nothing was written.
-    return 1;
-  }
-  *stream_out = stream;
-  return 0;
-}
-
-/**
- * Open and lock the file at a path, if there is one.
- *
- * @param const char *path
- *   The path of the file.
- * @param FILE **stream_out
- *   Receives the open file, which the caller closes; NULL when there is none, and after a
- *   failure.
- *
- * @return enum opening
- *   What came of it.
- */
-static enum opening open_and_lock(const char *path, FILE **stream_out) {
-  if (checkpoint_internal_open_file(path, stream_out) != 0) {
-    return OPENING_FAILED;
-  }
-  if (*stream_out == NULL) {
-    return OPENING_NO_FILE;
-  }
-  enum opening opening = lock_file(*stream_out, path);
-  if (opening == OPENING_FAILED) {
-    (void)file_close(*stream_out); // Nothing was written.
+  // Reading a pipe would never end, because this stream could still write into it. Neither does
+  // a device such as /dev/zero.
+  enum file_kind kind = file_find_stream_kind(*stream_out, NULL);
+  if (kind != FILE_KIND_FILE) {
+    (void)file_close(*stream_out, NULL); // Nothing was written.
     *stream_out = NULL;
+    return refuse_to_open(FILE_WRONG_KIND, EINVAL, error);
   }
-  return opening;
+  return CHECKPOINT_OK;
 }
 
 /** {@inheritdoc} */
-FILE* checkpoint_internal_open_stopped_file(const char *path) {
-  FILE *stream = NULL;
-  enum opening opening = open_and_lock(path, &stream);
-  if (opening == OPENING_NO_FILE) {
-    checkpoint_internal_log_system_error("cannot open ", path, ENOENT);
+enum checkpoint_status checkpoint_internal_open_locked(const struct checkpoint_run *run, FILE **stream_out, struct checkpoint_error *error) {
+  int system_error = 0;
+  enum file_status status = file_update_locked(run->path, stream_out, &system_error);
+  if (status == FILE_NO_LOCKS && run->lock == CHECKPOINT_LOCK_OPTIONAL) {
+    return checkpoint_internal_open_file(run->path, stream_out, error);
   }
-  if (opening == OPENING_WITHOUT_LOCK) {
-    warn_without_lock(path, ENOLCK);
-  }
-  return stream;
+  return (status == FILE_OK) ? CHECKPOINT_OK : refuse_to_open(status, system_error, error);
 }
 
 /**
  * Start the unfinished file of a new run with its first lines. Only one program at a time can
  * have it, so no other new run can begin before this one has its name.
  *
- * @param const char *path
- *   The path that the file gets later.
+ * @param const struct checkpoint_run *run
+ *   The run.
  * @param const char *text
  *   The lines.
+ * @param struct file_draft **draft_out
+ *   Receives the draft. It receives NULL when the answer isn't CHECKPOINT_OK.
+ * @param struct checkpoint_error *error
+ *   Receives the reason of a refusal. It may be NULL.
  *
- * @return struct file_draft*
- *   The draft; NULL on failure, with the reason logged.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK for a draft.
  */
-static struct file_draft* start_draft(const char *path, const char *text) {
-  struct file_draft *draft = file_draft_start(path);
-  if (draft != NULL) {
-    FILE *stream = file_draft_stream(draft);
-    (void)fputs(text, stream); // The draft looks at every write before it gives the name.
-    return draft;
+static enum checkpoint_status start_draft(const struct checkpoint_run *run, const char *text, struct file_draft **draft_out, struct checkpoint_error *error) {
+  int system_error = 0;
+  enum file_status status = file_draft_start(run->path, draft_out, &system_error);
+  if (status == FILE_IN_USE) {
+    return refuse_file_in_use(error);
   }
-  if (errno == EWOULDBLOCK) {
-    log_file_in_use(path);
-    return NULL;
+  if (status != FILE_OK) {
+    return checkpoint_internal_refuse_system(error, CHECKPOINT_WRITE_FAILED, CHECKPOINT_STEP_START, status, system_error);
   }
-  checkpoint_internal_log_system_error("cannot start the '.unfinished' file of ", path, errno);
-  return NULL;
+
+  // The file that gets its name keeps the lock of the draft, so this is the time to ask.
+  if (run->lock == CHECKPOINT_LOCK_NEEDED && !file_draft_has_lock(*draft_out)) {
+    (void)file_draft_abandon(draft_out, NULL); // The next start uses what stays.
+    return refuse_without_lock(error);
+  }
+  FILE *stream = file_draft_stream(*draft_out);
+  (void)fputs(text, stream); // The draft looks at every write before it gives the name.
+  return CHECKPOINT_OK;
 }
 
 /**
  * Start the unfinished file of a new run, and then look for an earlier file. In this order,
  * two programs that start at the same time can't both see that there is none.
  *
- * @param const char *path
- *   The path that the file gets later.
+ * @param const struct checkpoint_run *run
+ *   The run.
  * @param const char *text
  *   Its first lines.
+ * @param struct file_draft **draft_out
+ *   Receives the draft. It receives NULL when the answer isn't CHECKPOINT_OK.
  * @param FILE **earlier_stream_out
- *   Receives the earlier file, open and locked, which the caller closes; NULL when there is
- *   none, and after a failure.
+ *   Receives the earlier file, open and locked, which the caller closes. It receives NULL when
+ *   there is none, and when the answer isn't CHECKPOINT_OK.
+ * @param struct checkpoint_error *error
+ *   Receives the reason of a refusal. It may be NULL.
  *
- * @return struct file_draft*
- *   The draft; NULL on failure, with the reason logged.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK for a draft, with an earlier file or without one.
  */
-static struct file_draft* start_beside_earlier_file(const char *path, const char *text, FILE **earlier_stream_out) {
+static enum checkpoint_status start_beside_earlier_file(const struct checkpoint_run *run, const char *text, struct file_draft **draft_out, FILE **earlier_stream_out, struct checkpoint_error *error) {
   *earlier_stream_out = NULL;
-  struct file_draft *draft = start_draft(path, text);
-  if (draft == NULL) {
-    return NULL;
+  enum checkpoint_status status = start_draft(run, text, draft_out, error);
+  if (status != CHECKPOINT_OK) {
+    return status;
   }
-
-  // Nobody is warned about an earlier file without a lock: it is replaced or refused.
-  if (open_and_lock(path, earlier_stream_out) == OPENING_FAILED) {
-    (void)file_draft_abandon(draft); // The next start uses what stays.
-    return NULL;
+  status = checkpoint_internal_open_locked(run, earlier_stream_out, error);
+  if (status == CHECKPOINT_MISSING) {
+    checkpoint_internal_clear_error(error);
+    return CHECKPOINT_OK;
   }
-  return draft;
+  if (status != CHECKPOINT_OK) {
+    (void)file_draft_abandon(draft_out, NULL); // The next start uses what stays.
+  }
+  return status;
 }
 
 /**
  * Give a new file its name.
  *
- * @param struct file_draft *draft
+ * @param struct file_draft **draft
  *   The unfinished file with its first lines. The draft is gone after the call.
- * @param const char *path
- *   The path of the file.
+ * @param FILE **stream_out
+ *   Receives the open file with the lock of the draft, which the caller closes. It receives NULL
+ *   when the answer isn't CHECKPOINT_OK.
+ * @param struct checkpoint_error *error
+ *   Receives the reason of a refusal. It may be NULL.
  *
- * @return FILE*
- *   The open and locked file, which the caller closes; NULL on failure, with the reason logged.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK, CHECKPOINT_WRITE_FAILED, or CHECKPOINT_NO_MEMORY.
  */
-static FILE* finish_draft(struct file_draft *draft, const char *path) {
+static enum checkpoint_status finish_draft(struct file_draft **draft, FILE **stream_out, struct checkpoint_error *error) {
   // With the name, the lines are on the disk: a power failure leaves no empty file.
-  FILE *stream = file_draft_finish_open(draft, FILE_SYNCED);
-  if (stream == NULL) {
-    checkpoint_internal_log_system_error("cannot write ", path, errno);
-    return NULL;
-  }
+  int system_error = 0;
+  enum file_status status = file_draft_finish_open(draft, FILE_SYNCED, stream_out, &system_error);
 
-  // It has the lock of the draft, unless the drive gives none.
-  if (file_lock(stream) != 0) {
-    warn_without_lock(path, errno);
+  // A file whose folder isn't on the disk has its name already, and the earlier one is gone. So
+  // the run begins.
+  if (status == FILE_OK || status == FILE_NAME_NOT_SYNCED) {
+    return CHECKPOINT_OK;
   }
-  return stream;
+  return checkpoint_internal_refuse_system(error, CHECKPOINT_WRITE_FAILED, CHECKPOINT_STEP_WRITE, status, system_error);
 }
 
 /** {@inheritdoc} */
-FILE* checkpoint_internal_create_file(const char *path, const char *text) {
+enum checkpoint_status checkpoint_internal_create_file(const struct checkpoint_run *run, const char *text, FILE **stream_out, struct checkpoint_error *error) {
+  *stream_out = NULL;
+  struct file_draft *draft = NULL;
   FILE *earlier_stream = NULL;
-  struct file_draft *draft = start_beside_earlier_file(path, text, &earlier_stream);
-  if (draft == NULL) {
-    return NULL;
+  enum checkpoint_status status = start_beside_earlier_file(run, text, &draft, &earlier_stream, error);
+  if (status != CHECKPOINT_OK) {
+    return status;
   }
   if (earlier_stream != NULL) {
-    checkpoint_internal_log_about_file(path, " is there already. checkpoint_resume() goes on with it, and checkpoint_overwrite() replaces it.");
-    (void)file_close(earlier_stream); // Nothing was written.
-    (void)file_draft_abandon(draft); // The next start uses what stays.
-    return NULL;
+    (void)file_close(earlier_stream, NULL); // Nothing was written.
+    (void)file_draft_abandon(&draft, NULL); // The next start uses what stays.
+    return checkpoint_internal_refuse(error, CHECKPOINT_ALREADY_THERE, CHECKPOINT_STEP_CHECK, "is there already. checkpoint_resume() goes on with it, and checkpoint_overwrite() replaces it");
   }
-  return finish_draft(draft, path);
+  return finish_draft(&draft, stream_out, error);
 }
 
 /** {@inheritdoc} */
-FILE* checkpoint_internal_overwrite_file(const char *path, const char *text) {
+enum checkpoint_status checkpoint_internal_overwrite_file(const struct checkpoint_run *run, const char *text, FILE **stream_out, struct checkpoint_error *error) {
+  *stream_out = NULL;
+  struct file_draft *draft = NULL;
   FILE *earlier_stream = NULL;
-  struct file_draft *draft = start_beside_earlier_file(path, text, &earlier_stream);
-  if (draft == NULL) {
-    return NULL;
+  enum checkpoint_status status = start_beside_earlier_file(run, text, &draft, &earlier_stream, error);
+  if (status != CHECKPOINT_OK) {
+    return status;
   }
-  FILE *stream = finish_draft(draft, path);
+  status = finish_draft(&draft, stream_out, error);
 
   // It was locked until now, so that no program goes on with a file that is about to go.
   if (earlier_stream != NULL) {
-    (void)file_close(earlier_stream); // Nothing was written.
+    (void)file_close(earlier_stream, NULL); // Nothing was written.
   }
-  return stream;
-}
-
-/**
- * Read an open file from its beginning to its end.
- *
- * @param FILE *stream
- *   The open file.
- * @param size_t *length_out
- *   Receives the number of bytes, on success only.
- *
- * @return char*
- *   The bytes, which the caller frees; NULL on failure, with the reason in errno.
- */
-static char* read_whole_file(FILE *stream, size_t *length_out) {
-  if (fseek(stream, 0, SEEK_END) != 0) {
-    return NULL;
-  }
-  long length = ftell(stream);
-  if (fseek(stream, 0, SEEK_SET) != 0) {
-    return NULL;
-  }
-
-  // A device such as /dev/zero has the length 0, and never ends, so nothing may come from it. A
-  // file that has a length is read to its end, wherever that is by now: a run can add a part
-  // meanwhile.
-  size_t max_length = (length > 0) ? SIZE_MAX : 0;
-  return file_read_rest(stream, max_length, length_out);
+  return status;
 }
 
 /** {@inheritdoc} */
-char* checkpoint_internal_read_lines(FILE *stream, const char *path) {
+enum checkpoint_status checkpoint_internal_read_lines(FILE *stream, char **lines_out, struct checkpoint_error *error) {
+  // It is read to its end, wherever that is by now: a run can add a part meanwhile.
+  char *text = NULL;
   size_t length = 0;
-  char *text = read_whole_file(stream, &length);
-  if (text == NULL) {
-    checkpoint_internal_log_system_error("cannot read ", path, errno);
-    return NULL;
+  int system_error = 0;
+  *lines_out = NULL;
+  enum file_status status = file_read_rest(stream, FILE_NO_LIMIT, &text, &length, &system_error);
+  if (status != FILE_OK) {
+    return checkpoint_internal_refuse_system(error, CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_READ, status, system_error);
   }
   while (length > 0 && text[length - 1] == '\0') {
     length--;
@@ -354,22 +262,23 @@ char* checkpoint_internal_read_lines(FILE *stream, const char *path) {
 
   // Any other zero byte would hide what stands behind it.
   if (strlen(text) != length) {
-    checkpoint_internal_log_about_file(path, " isn't the file of a run: it has a zero byte.");
     allocator_free(text);
-    return NULL;
+    return checkpoint_internal_refuse(error, CHECKPOINT_WRONG_FORM, CHECKPOINT_STEP_CHECK, "isn't the file of a run: it has a zero byte");
   }
   char *last_line_end = strrchr(text, '\n');
   char *text_end = (last_line_end == NULL) ? text : &last_line_end[1];
   text_end[0] = '\0';
-  return text;
+  *lines_out = text;
+  return CHECKPOINT_OK;
 }
 
 /** {@inheritdoc} */
-int checkpoint_internal_cut_last_piece(FILE *stream, const char *path, const char *lines) {
+enum checkpoint_status checkpoint_internal_cut_last_piece(FILE *stream, const char *lines, struct checkpoint_error *error) {
   size_t length = strlen(lines);
-  if (file_cut(stream, length) != 0) {
-    checkpoint_internal_log_system_error("cannot write ", path, errno);
-    return 1;
+  int system_error = 0;
+  enum file_status status = file_cut(stream, length, &system_error);
+  if (status != FILE_OK) {
+    return checkpoint_internal_refuse_system(error, CHECKPOINT_WRITE_FAILED, CHECKPOINT_STEP_WRITE, status, system_error);
   }
-  return 0;
+  return CHECKPOINT_OK;
 }

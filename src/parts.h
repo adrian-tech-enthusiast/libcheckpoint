@@ -23,7 +23,8 @@
 
 #include <stddef.h>
 #include <stdio.h>
-#include <csv.h>
+#include <csv_record.h>
+#include "../include/checkpoint_status_codes.h"
 
 /**
  * A part, as it comes from the caller or from its line in the file.
@@ -56,13 +57,6 @@ struct checkpoint_part {
  * A line of a file, and where it stands.
  */
 struct checkpoint_line {
-
-  /**
-   * The path of the file, for the messages.
-   *
-   * @var const char *path.
-   */
-  const char *path;
 
   /**
    * The number of the line, from 1.
@@ -106,12 +100,13 @@ const char* checkpoint_internal_check_cells(const struct checkpoint_part *part);
  *   The part, whose cells were checked.
  * @param const char **fields
  *   Room for one field more than the part has cells. Nothing in it is needed afterwards.
+ * @param struct checkpoint_error *error
+ *   Receives the reason of a refusal.
  *
- * @return int
- *   0 on success; otherwise 1, with the reason in errno. A piece of the line can be in the
- *   file then.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK, or CHECKPOINT_WRITE_FAILED. A piece of the line can be in the file then.
  */
-int checkpoint_internal_write_part(FILE *stream, const struct checkpoint_part *part, const char **fields);
+enum checkpoint_status checkpoint_internal_write_part(FILE *stream, const struct checkpoint_part *part, const char **fields, struct checkpoint_error *error);
 
 /**
  * Read a part from its line.
@@ -120,22 +115,16 @@ int checkpoint_internal_write_part(FILE *stream, const struct checkpoint_part *p
  *   The line.
  * @param struct checkpoint_part *part_out
  *   Receives the part, on success only. Its cells belong to the record.
+ * @param struct csv_record **record_out
+ *   Receives the record of the line, which csv_record_destroy() frees. It receives NULL when the
+ *   answer isn't CHECKPOINT_OK.
+ * @param struct checkpoint_error *error
+ *   Receives the reason of a refusal. It may be NULL.
  *
- * @return struct csv_record*
- *   The record of the line, which csv_record_destroy() frees; NULL on failure, with the reason
- *   logged.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK for a part, CHECKPOINT_WRONG_FORM, or CHECKPOINT_NO_MEMORY.
  */
-struct csv_record* checkpoint_internal_read_part(const struct checkpoint_line *line, struct checkpoint_part *part_out);
-
-/**
- * Log what is wrong with a line of a file.
- *
- * @param const struct checkpoint_line *line
- *   The line.
- * @param const char *wrong_thing
- *   What stands behind the number of the line in the message, without a full stop.
- */
-void checkpoint_internal_log_wrong_line(const struct checkpoint_line *line, const char *wrong_thing);
+enum checkpoint_status checkpoint_internal_read_part(const struct checkpoint_line *line, struct checkpoint_part *part_out, struct csv_record **record_out, struct checkpoint_error *error);
 
 /**
  * Count the parts in the lines of a file, whatever run they are of.

@@ -21,12 +21,14 @@
 #ifndef END_UNIT_TESTS_H
 #define END_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of the ends.
  *
- * @return int
- *   EXIT_SUCCESS or EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_end_unit_tests(void);
+size_t run_end_unit_tests(void);
 
 #endif // END_UNIT_TESTS_H

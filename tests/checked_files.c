@@ -14,7 +14,7 @@
 */
 
 /**
- * @file test_files.c
+ * @file checked_files.c
  * @brief Writes and compares the files of the tests, without the memory of the library.
  */
 
@@ -24,12 +24,14 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <fcntl.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <test.h>
-#include "test_files.h"
+#include <test_files.h>
+#include "checked_files.h"
 
 /**
  * The largest descriptor that is looked at: far more than the tests have open.
@@ -37,21 +39,20 @@
 #define DESCRIPTOR_LIMIT 255
 
 /** {@inheritdoc} */
-void test_files_clear(void) {
+void checked_files_clear(void) {
   (void)unlink(TEST_PATH); // Mostly there is none.
   (void)unlink(TEST_NEW_PATH);
 }
 
 /** {@inheritdoc} */
-int test_files_write(const char *text) {
-  size_t length = strlen(text);
-  return unit_test_write_file(TEST_PATH, text, length);
+size_t checked_files_write(const char *text) {
+  return unit_test_write_text(TEST_PATH, text);
 }
 
 /** {@inheritdoc} */
-int test_files_hold(const char *path, const char *expected) {
+bool checked_files_hold(const char *path, const char *expected) {
   size_t length = strlen(expected);
-  return unit_test_file_holds(path, expected, length);
+  return unit_test_has_file_bytes(path, expected, length);
 }
 
 /**
@@ -78,7 +79,7 @@ static int find_descriptor(const char *path) {
 }
 
 /** {@inheritdoc} */
-int test_files_fill_disk(struct full_disk *disk, const char *path) {
+size_t checked_files_fill_disk(struct full_disk *disk, const char *path) {
   *disk = (struct full_disk){.descriptor = find_descriptor(path), .kept_descriptor = -1};
   if (disk->descriptor < 0) {
     return 1;
@@ -98,7 +99,7 @@ int test_files_fill_disk(struct full_disk *disk, const char *path) {
 }
 
 /** {@inheritdoc} */
-void test_files_empty_disk(const struct full_disk *disk) {
+void checked_files_empty_disk(const struct full_disk *disk) {
   if (disk->kept_descriptor < 0) {
     return;
   }
@@ -125,29 +126,30 @@ static void print_file(void) {
 }
 
 /** {@inheritdoc} */
-int test_files_are(const char *expected) {
+bool checked_files_are(const char *expected) {
   size_t length = (expected == NULL) ? 0 : strlen(expected);
-  return test_files_are_bytes(expected, length);
+  return checked_files_are_bytes(expected, length);
 }
 
 /** {@inheritdoc} */
-int test_files_are_bytes(const char *expected, size_t expected_length) {
-  if (unit_test_file_exists(TEST_NEW_PATH) != 0) {
+bool checked_files_are_bytes(const char *expected, size_t expected_length) {
+  if (unit_test_find_file(TEST_NEW_PATH) != UNIT_TEST_NOT_FOUND) {
     printf("There is still '%s'.\n", TEST_NEW_PATH);
-    return 0;
+    return false;
   }
-  int is_right = (expected == NULL) ? unit_test_file_exists(TEST_PATH) == 0 : unit_test_file_holds(TEST_PATH, expected, expected_length);
-  if (is_right == 0) {
+  bool is_missing = (unit_test_find_file(TEST_PATH) == UNIT_TEST_NOT_FOUND);
+  bool is_right = (expected == NULL) ? is_missing : unit_test_has_file_bytes(TEST_PATH, expected, expected_length);
+  if (!is_right) {
     print_file();
   }
   return is_right;
 }
 
 /** {@inheritdoc} */
-int test_files_report(const char *subject, int wrong_count, const char *expected, const char *name) {
-  int is_right = test_files_are(expected);
+size_t checked_files_report(const char *subject, size_t wrong_count, const char *expected, const char *name) {
+  bool is_right = checked_files_are(expected);
   if (wrong_count != 0) {
-    printf("%d things were wrong before the look at the file.\n", wrong_count);
+    printf("%zu things were wrong before the look at the file.\n", wrong_count);
   }
-  return unit_test_report(subject, wrong_count == 0 && is_right != 0, name);
+  return unit_test_report(subject, name, wrong_count == 0 && is_right);
 }

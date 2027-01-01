@@ -21,18 +21,21 @@
 #ifndef RUN_VALUES_H
 #define RUN_VALUES_H
 
-#include "../include/checkpoint.h"
+#include "../include/checkpoint_run.h"
+#include "../include/checkpoint_status_codes.h"
 
 /**
  * Check whether a run can have a file.
  *
  * @param const struct checkpoint_run *run
- *   The run.
+ *   The run, or NULL.
+ * @param struct checkpoint_error *error
+ *   Receives the reason of a refusal. It may be NULL.
  *
- * @return int
- *   0 when the run is right; otherwise 1, with the reason logged.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK when the run is right; otherwise CHECKPOINT_BAD_ARGUMENT.
  */
-int checkpoint_internal_check_run(const struct checkpoint_run *run);
+enum checkpoint_status checkpoint_internal_check_run(const struct checkpoint_run *run, struct checkpoint_error *error);
 
 /**
  * Make the lines at the top of a file.
@@ -52,10 +55,14 @@ char* checkpoint_internal_make_first_lines(const struct checkpoint_run *run);
  *   The run.
  * @param const char *text
  *   The complete lines of the file.
+ * @param const char **part_lines_out
+ *   Receives the lines behind the values, on success only.
+ * @param struct checkpoint_error *error
+ *   Receives the first difference. It may be NULL.
  *
- * @return const char*
- *   The lines behind the values; NULL when a value is another one, with the difference logged.
+ * @return enum checkpoint_status
+ *   CHECKPOINT_OK when they are the same; otherwise CHECKPOINT_OTHER_RUN.
  */
-const char* checkpoint_internal_compare_values(const struct checkpoint_run *run, const char *text);
+enum checkpoint_status checkpoint_internal_compare_values(const struct checkpoint_run *run, const char *text, const char **part_lines_out, struct checkpoint_error *error);
 
 #endif // RUN_VALUES_H

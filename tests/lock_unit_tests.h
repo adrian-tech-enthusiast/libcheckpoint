@@ -21,12 +21,14 @@
 #ifndef LOCK_UNIT_TESTS_H
 #define LOCK_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of the locks.
  *
- * @return int
- *   EXIT_SUCCESS when every test passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_lock_unit_tests(void);
+size_t run_lock_unit_tests(void);
 
 #endif // LOCK_UNIT_TESTS_H
