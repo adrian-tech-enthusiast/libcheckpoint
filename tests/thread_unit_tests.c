@@ -238,7 +238,7 @@ static size_t check_lock(void) {
  *   The number of failed checks.
  */
 static size_t check_refused_lock(void) {
-  static const struct expected_error no_memory = {CHECKPOINT_NO_MEMORY, CHECKPOINT_STEP_NONE, 0, 0, "the memory is missing."};
+  static const struct expected_error no_memory = {CHECKPOINT_NO_MEMORY, CHECKPOINT_STEP_NONE, 0, 0, "there is not enough memory."};
   size_t wrong_count = checked_files_write(SHORT_LINE "1,a\n");
   watched_lock_start(true);
   struct checkpoint_error error = test_errors_spoil();

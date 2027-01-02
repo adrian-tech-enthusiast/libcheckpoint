@@ -119,7 +119,7 @@ static size_t check_refused_runs(void) {
     {"a number of 0 values", {TEST_PATH, values, 0, 5, 2, CHECKPOINT_LOCK_NEEDED}, CHECKPOINT_BAD_ARGUMENT, NO_VALUE},
     {"a number of 0 parts", {TEST_PATH, values, 2, 0, 2, CHECKPOINT_LOCK_NEEDED}, CHECKPOINT_BAD_ARGUMENT, "the run has no parts."},
     {"more cells than a size_t counts", {TEST_PATH, values, 2, 5, SIZE_MAX, CHECKPOINT_LOCK_NEEDED}, CHECKPOINT_BAD_ARGUMENT, "a part has more cells than fit into the memory."},
-    {"cells that need all the memory", {TEST_PATH, values, 2, 5, SIZE_MAX - 1, CHECKPOINT_LOCK_NEEDED}, CHECKPOINT_NO_MEMORY, "the memory is missing."},
+    {"cells that need all the memory", {TEST_PATH, values, 2, 5, SIZE_MAX - 1, CHECKPOINT_LOCK_NEEDED}, CHECKPOINT_NO_MEMORY, "there is not enough memory."},
     {"a lock that nobody has decided", {.path = TEST_PATH, .values = values, .value_count = 2, .part_count = 5, .max_cell_count = 2}, CHECKPOINT_BAD_ARGUMENT, NO_LOCK},
     {"a lock above the enum", {TEST_PATH, values, 2, 5, 2, (enum checkpoint_lock)3}, CHECKPOINT_BAD_ARGUMENT, NO_LOCK},
   };
