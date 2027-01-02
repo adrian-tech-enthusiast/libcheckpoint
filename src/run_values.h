@@ -44,7 +44,7 @@ enum checkpoint_status checkpoint_internal_check_run(const struct checkpoint_run
  *   The run.
  *
  * @return char*
- *   The lines, which the caller frees; NULL when the memory is missing.
+ *   The lines, which the caller frees; NULL when there is not enough memory.
  */
 char* checkpoint_internal_make_first_lines(const struct checkpoint_run *run);
 

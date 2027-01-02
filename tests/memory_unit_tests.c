@@ -60,7 +60,7 @@ static const char *const test_cells[] = {"a"};
  *   0 when it is so; otherwise 1.
  */
 static size_t compare_error(const struct checkpoint_error *error, bool is_done) {
-  static const struct expected_error no_memory = {CHECKPOINT_NO_MEMORY, CHECKPOINT_STEP_NONE, 0, 0, "the memory is missing."};
+  static const struct expected_error no_memory = {CHECKPOINT_NO_MEMORY, CHECKPOINT_STEP_NONE, 0, 0, "there is not enough memory."};
   if (is_done) {
     return !test_errors_is_clear(error);
   }
@@ -176,7 +176,7 @@ static enum allocator_job_result add_collected_part(void *context) {
 }
 
 /**
- * Collect a part while the memory is missing, in both ways. The run stays open all the time.
+ * Collect a part while there is not enough memory, in both ways. The run stays open all the time.
  *
  * @return size_t
  *   The number of failed checks.
