@@ -171,7 +171,7 @@ static size_t check_unwritable_file(void) {
  *   The number of failed checks.
  */
 static size_t check_endless_device(void) {
-  static const struct expected_error no_file = {CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_OPEN, 0, EINVAL, "cannot open '/dev/zero': Invalid argument."};
+  static const struct expected_error no_file = {CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_OPEN, 0, EINVAL, "cannot open '/dev/zero': The path leads to something else than a file."};
   struct checkpoint_error error = test_errors_spoil();
   size_t count = 99;
   size_t wrong_count = checkpoint_count("/dev/zero", &count, &error) != CHECKPOINT_COUNT_FAILED || count != SIZE_MAX;

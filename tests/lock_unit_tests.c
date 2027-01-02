@@ -563,7 +563,7 @@ static size_t check_late_lock(const struct lock_case *late) {
  */
 static size_t check_late_locks(void) {
   static const struct expected_error missing = {CHECKPOINT_MISSING, CHECKPOINT_STEP_OPEN, 0, ENOENT, "cannot open '" TEST_PATH "': No such file or directory."};
-  static const struct expected_error device = {CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_OPEN, 0, EINVAL, "cannot open '" TEST_PATH "': Invalid argument."};
+  static const struct expected_error device = {CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_OPEN, 0, EINVAL, "cannot open '" TEST_PATH "': The path leads to something else than a file."};
   static const struct expected_error lock_error = {CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_OPEN, 0, EIO, "cannot open '" TEST_PATH "': Input/output error."};
   static const struct expected_error write_error = {CHECKPOINT_WRITE_FAILED, CHECKPOINT_STEP_WRITE, 0, EIO, "cannot write '" TEST_PATH "': Input/output error."};
   static const struct lock_case cases[] = {
