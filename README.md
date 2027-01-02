@@ -179,13 +179,17 @@ static void add_sum(struct checkpoint *checkpoint, size_t part, double sum) {
   }
 }
 
-// Calculate the parts that are missing, but only the first most_parts of them. It gives the
-// number of those that are missing afterwards.
-static size_t calculate_parts(struct checkpoint *checkpoint, size_t most_parts, double *sums) {
+// Calculate the parts that are missing, but only the first most_parts of them. left_count_out
+// receives the number of those that are missing afterwards.
+static enum checkpoint_status calculate_parts(struct checkpoint *checkpoint, size_t most_parts, double *sums, size_t *left_count_out) {
   size_t parts[PART_COUNT];
   size_t missing_count = 0;
-  if (checkpoint_find_missing_parts(checkpoint, parts, PART_COUNT, &missing_count) != CHECKPOINT_OK) {
-    return PART_COUNT;
+  enum checkpoint_status status = checkpoint_find_missing_parts(checkpoint, parts, PART_COUNT, &missing_count);
+  if (status != CHECKPOINT_OK) {
+    // This call fills no struct checkpoint_error, so its status says the reason.
+    const char *reason = checkpoint_status_text(status);
+    fprintf(stderr, "Error: %s\n", reason);
+    return status;
   }
 
   // Several threads can do this loop together: one part at a time is written.
@@ -196,7 +200,8 @@ static size_t calculate_parts(struct checkpoint *checkpoint, size_t most_parts, 
     add_sum(checkpoint, part, sums[part]);
   }
   printf("Calculated %zu parts.\n", count);
-  return missing_count - count;
+  *left_count_out = missing_count - count;
+  return CHECKPOINT_OK;
 }
 
 static void print_total(const double *sums) {
@@ -207,8 +212,9 @@ static void print_total(const double *sums) {
   printf("The sum is %.9f.\n", total);
 }
 
-// Calculate at most this number of parts. When they are the last ones, print the sum.
-static enum checkpoint_status add_up(size_t most_parts, struct checkpoint_error *error) {
+// Calculate at most this number of parts. When they are the last ones, print the sum. A refusal
+// is printed where it happens.
+static enum checkpoint_status add_up(size_t most_parts) {
   // Everything that the results depend on stands in the file.
   const struct checkpoint_value values[] = {{"formula", "1/(n*n)"}, {"numbers per part", "1000000"}};
   const struct checkpoint_run run = {
@@ -222,24 +228,32 @@ static enum checkpoint_status add_up(size_t most_parts, struct checkpoint_error 
   double sums[PART_COUNT] = {0.0};
 
   // Go on with the file of a run that was stopped, or begin a new one.
-  struct checkpoint *checkpoint = checkpoint_open(&run, take_sum, sums, error);
+  struct checkpoint_error error;
+  struct checkpoint *checkpoint = checkpoint_open(&run, take_sum, sums, &error);
   if (checkpoint == NULL) {
-    return error->status;
+    print_error(&error);
+    return error.status;
   }
-  if (calculate_parts(checkpoint, most_parts, sums) > 0) {
+  size_t left_count = PART_COUNT;
+  enum checkpoint_status status = calculate_parts(checkpoint, most_parts, sums, &left_count);
+  enum checkpoint_status end_status = CHECKPOINT_OK;
+  if (status == CHECKPOINT_OK && left_count == 0) {
+    // The file goes only when all results are safe, here on the screen.
+    print_total(sums);
+    end_status = checkpoint_finish(&checkpoint, &error);
+  } else {
     // The run isn't complete, and goes on later.
-    return checkpoint_close(&checkpoint, error);
+    end_status = checkpoint_close(&checkpoint, &error);
   }
-
-  // The file goes only when all results are safe, here on the screen.
-  print_total(sums);
-  return checkpoint_finish(&checkpoint, error);
+  if (end_status != CHECKPOINT_OK) {
+    print_error(&error);
+    return end_status;
+  }
+  return status;
 }
 
 int main(void) {
-  struct checkpoint_error error;
-  if (add_up(3, &error) != CHECKPOINT_OK || add_up(PART_COUNT, &error) != CHECKPOINT_OK) {
-    print_error(&error);
+  if (add_up(3) != CHECKPOINT_OK || add_up(PART_COUNT) != CHECKPOINT_OK) {
     return EXIT_FAILURE;
   }
   return EXIT_SUCCESS;
