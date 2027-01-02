@@ -111,7 +111,7 @@ enum checkpoint_status checkpoint_internal_refuse(struct checkpoint_error *error
 
 /** {@inheritdoc} */
 enum checkpoint_status checkpoint_internal_refuse_memory(struct checkpoint_error *error) {
-  return checkpoint_internal_refuse(error, CHECKPOINT_NO_MEMORY, CHECKPOINT_STEP_NONE, "the memory is missing");
+  return checkpoint_internal_refuse(error, CHECKPOINT_NO_MEMORY, CHECKPOINT_STEP_NONE, "there is not enough memory");
 }
 
 /** {@inheritdoc} */

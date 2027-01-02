@@ -64,13 +64,13 @@ enum checkpoint_status {
   CHECKPOINT_WRONG_FORM = 3,
 
   /**
-   * The system could not open or read the file, or can't say what stands at its path. The error
+   * The system couldn't open or read the file, or can't say what stands at its path. The error
    * has the system's number.
    */
   CHECKPOINT_READ_FAILED = 4,
 
   /**
-   * The system could not write, cut or delete the file. The error has the system's number.
+   * The system couldn't write, cut or delete the file. The error has the system's number.
    */
   CHECKPOINT_WRITE_FAILED = 5,
 
@@ -161,7 +161,8 @@ enum checkpoint_count_status {
 enum checkpoint_step {
 
   /**
-   * Nothing yet: the call is wrong, or the memory is missing. The sentence is the reason alone.
+   * Nothing yet: the call is wrong, or there is not enough memory. The sentence is the reason
+   * alone.
    */
   CHECKPOINT_STEP_NONE = 0,
 

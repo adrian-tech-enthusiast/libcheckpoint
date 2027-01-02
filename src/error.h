@@ -51,7 +51,7 @@ void checkpoint_internal_clear_error(struct checkpoint_error *error);
 enum checkpoint_status checkpoint_internal_refuse(struct checkpoint_error *error, enum checkpoint_status status, enum checkpoint_step step, const char *reason);
 
 /**
- * Say that the memory is missing.
+ * Say that there is not enough memory.
  *
  * @param struct checkpoint_error *error
  *   The error. With NULL, nothing is written.

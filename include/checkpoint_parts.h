@@ -88,7 +88,7 @@ enum checkpoint_status checkpoint_find_missing_parts(const struct checkpoint *ch
  * @param size_t part
  *   The part's number, below the run's part_count.
  * @param const char *const *cells
- *   Its cells. None has a line break. Every other character may be in one. It can be NULL when
+ *   Its cells. None has a line break. Every other character may be in one. It may be NULL when
  *   there are none.
  * @param size_t cell_count
  *   How many there are, at most the run's max_cell_count.
@@ -244,7 +244,7 @@ enum checkpoint_status checkpoint_part_finish(struct checkpoint_part *part, stru
  * @param size_t part
  *   The part's number, below the run's part_count.
  * @param const double *values
- *   Its numbers. It can be NULL when there are none.
+ *   Its numbers. It may be NULL when there are none.
  * @param size_t value_count
  *   How many there are, at most the run's max_cell_count.
  * @param struct checkpoint_error *error
@@ -263,12 +263,12 @@ enum checkpoint_status checkpoint_add_doubles(struct checkpoint *checkpoint, siz
  *   return checkpoint_read_doubles(cells, cell_count, results[part].values, 3);
  *
  * @param const char *const *cells
- *   The cells of the part. It can be NULL when there are none.
+ *   The cells of the part. It may be NULL when there are none.
  * @param size_t cell_count
  *   How many there are.
  * @param double *values_out
  *   Receives the numbers, with the same bits as those that checkpoint_add_doubles() got. After
- *   every answer but CHECKPOINT_OK, the array is as it was. It can be NULL when value_count is 0.
+ *   every answer but CHECKPOINT_OK, the array is as it was. It may be NULL when value_count is 0.
  * @param size_t value_count
  *   How many numbers the part has to have.
  *
