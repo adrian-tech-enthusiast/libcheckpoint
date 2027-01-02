@@ -289,7 +289,8 @@ const char* checkpoint_status_text(enum checkpoint_status status);
  *   sentence shows the end, with the name of the file. A control character, such as a line break,
  *   is shown as a space. With NULL, the sentence says "the file" in place of the path.
  * @param char text_out[static CHECKPOINT_ERROR_TEXT_SIZE]
- *   Receives the sentence, which always fits and ends with a zero byte.
+ *   Receives the sentence, which always fits and ends with a zero byte. It may be the memory of the
+ *   path, which is read first.
  */
 void checkpoint_error_text(const struct checkpoint_error *error, const char *path, char text_out[static CHECKPOINT_ERROR_TEXT_SIZE]);
 

@@ -79,8 +79,8 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 | Library | Version | What it does here |
 |---|---|---|
 | [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.2](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.2) or later | gives the memory, and lets your program replace where it comes from |
-| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [6.6.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v6.6.0) or later | reads and writes the number of a part, puts the first lines together, and shortens a text for a sentence |
-| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [4.4.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v4.4.0) or later | gives a new file its name when it is complete, and opens, locks, reads, cuts, closes and deletes it |
+| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [6.7.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v6.7.0) or later | reads and writes the number of a part, puts the first lines together, and shortens a text for a sentence |
+| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [4.4.1](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v4.4.1) or later | gives a new file its name when it is complete, and opens, locks, reads, cuts, closes and deletes it |
 | [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [5.1.1](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v5.1.1) or later | writes and reads the cells of a part |
 
 The build also needs these three. `.github/build.sh` fetches them. A program that uses libcheckpoint
@@ -90,7 +90,7 @@ doesn't need them:
 |---|---|---|
 | [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.0) or later | is only a header, and the libraries above need it |
 | [libutf8](https://github.com/adrian-tech-enthusiast/libutf8#installation) | [1.1.1](https://github.com/adrian-tech-enthusiast/libutf8/releases/tag/v1.1.1) or later | is only a header, and finds where the shown end of a long path begins |
-| [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [3.0.0](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v3.0.0) or later | is compiled into libcsv, which reads its text with it |
+| [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [3.0.1](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v3.0.1) or later | is compiled into libcsv, which reads its text with it |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest) and
 [libprng](https://github.com/adrian-tech-enthusiast/libprng), and `.github/build.sh` fetches them.
@@ -99,12 +99,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libcheckpoint/releases).
-Install the libraries above first. These commands then install version 4.1.0:
+Install the libraries above first. These commands then install version 4.1.1:
 
 1. Download the library and its headers:
 
    ```bash
-   VERSION=v4.1.0
+   VERSION=v4.1.1
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libcheckpoint/releases/download/$VERSION/libcheckpoint.so.4 -o /usr/local/lib/libcheckpoint.so.4
    sudo ln -sf libcheckpoint.so.4 /usr/local/lib/libcheckpoint.so
    for header in checkpoint checkpoint_parts checkpoint_run checkpoint_status_codes; do
@@ -179,13 +179,17 @@ static void add_sum(struct checkpoint *checkpoint, size_t part, double sum) {
   }
 }
 
-// Calculate the parts that are missing, but only the first most_parts of them. It gives the
-// number of those that are missing afterwards.
-static size_t calculate_parts(struct checkpoint *checkpoint, size_t most_parts, double *sums) {
+// Calculate the parts that are missing, but only the first most_parts of them. left_count_out
+// receives the number of those that are missing afterwards.
+static enum checkpoint_status calculate_parts(struct checkpoint *checkpoint, size_t most_parts, double *sums, size_t *left_count_out) {
   size_t parts[PART_COUNT];
   size_t missing_count = 0;
-  if (checkpoint_find_missing_parts(checkpoint, parts, PART_COUNT, &missing_count) != CHECKPOINT_OK) {
-    return PART_COUNT;
+  enum checkpoint_status status = checkpoint_find_missing_parts(checkpoint, parts, PART_COUNT, &missing_count);
+  if (status != CHECKPOINT_OK) {
+    // This call fills no struct checkpoint_error, so its status says the reason.
+    const char *reason = checkpoint_status_text(status);
+    fprintf(stderr, "Error: %s\n", reason);
+    return status;
   }
 
   // Several threads can do this loop together: one part at a time is written.
@@ -196,7 +200,8 @@ static size_t calculate_parts(struct checkpoint *checkpoint, size_t most_parts, 
     add_sum(checkpoint, part, sums[part]);
   }
   printf("Calculated %zu parts.\n", count);
-  return missing_count - count;
+  *left_count_out = missing_count - count;
+  return CHECKPOINT_OK;
 }
 
 static void print_total(const double *sums) {
@@ -207,8 +212,9 @@ static void print_total(const double *sums) {
   printf("The sum is %.9f.\n", total);
 }
 
-// Calculate at most this number of parts. When they are the last ones, print the sum.
-static enum checkpoint_status add_up(size_t most_parts, struct checkpoint_error *error) {
+// Calculate at most this number of parts. When they are the last ones, print the sum. A refusal
+// is printed where it happens.
+static enum checkpoint_status add_up(size_t most_parts) {
   // Everything that the results depend on stands in the file.
   const struct checkpoint_value values[] = {{"formula", "1/(n*n)"}, {"numbers per part", "1000000"}};
   const struct checkpoint_run run = {
@@ -222,24 +228,32 @@ static enum checkpoint_status add_up(size_t most_parts, struct checkpoint_error 
   double sums[PART_COUNT] = {0.0};
 
   // Go on with the file of a run that was stopped, or begin a new one.
-  struct checkpoint *checkpoint = checkpoint_open(&run, take_sum, sums, error);
+  struct checkpoint_error error;
+  struct checkpoint *checkpoint = checkpoint_open(&run, take_sum, sums, &error);
   if (checkpoint == NULL) {
-    return error->status;
+    print_error(&error);
+    return error.status;
   }
-  if (calculate_parts(checkpoint, most_parts, sums) > 0) {
+  size_t left_count = PART_COUNT;
+  enum checkpoint_status status = calculate_parts(checkpoint, most_parts, sums, &left_count);
+  enum checkpoint_status end_status = CHECKPOINT_OK;
+  if (status == CHECKPOINT_OK && left_count == 0) {
+    // The file goes only when all results are safe, here on the screen.
+    print_total(sums);
+    end_status = checkpoint_finish(&checkpoint, &error);
+  } else {
     // The run isn't complete, and goes on later.
-    return checkpoint_close(&checkpoint, error);
+    end_status = checkpoint_close(&checkpoint, &error);
   }
-
-  // The file goes only when all results are safe, here on the screen.
-  print_total(sums);
-  return checkpoint_finish(&checkpoint, error);
+  if (end_status != CHECKPOINT_OK) {
+    print_error(&error);
+    return end_status;
+  }
+  return status;
 }
 
 int main(void) {
-  struct checkpoint_error error;
-  if (add_up(3, &error) != CHECKPOINT_OK || add_up(PART_COUNT, &error) != CHECKPOINT_OK) {
-    print_error(&error);
+  if (add_up(3) != CHECKPOINT_OK || add_up(PART_COUNT) != CHECKPOINT_OK) {
     return EXIT_FAILURE;
   }
   return EXIT_SUCCESS;
