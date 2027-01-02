@@ -6,6 +6,6 @@ authors:
   - family-names: Morelos
     given-names: Adrián
     website: https://github.com/adrian-tech-enthusiast
-version: 4.0.1
+version: 4.1.0
 license: Apache-2.0
 repository-code: https://github.com/adrian-tech-enthusiast/libcheckpoint
