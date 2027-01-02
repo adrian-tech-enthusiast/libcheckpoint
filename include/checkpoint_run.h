@@ -77,7 +77,8 @@ struct checkpoint_run {
   /**
    * The path of the file. Its folder has to be there. The file of a new run has ".unfinished"
    * behind this path until its first lines are complete. What a stop leaves there is used again
-   * by the next new run.
+   * by the next new run. One that belongs to another user is refused, with EPERM as the system's
+   * number: its owner could read and change the run.
    *
    * @var const char *path.
    */

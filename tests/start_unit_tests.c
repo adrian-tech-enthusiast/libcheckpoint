@@ -54,7 +54,7 @@
  * The refusals of a start: a file is there, and the unfinished name is no file.
  */
 static const struct expected_error already_there = {CHECKPOINT_ALREADY_THERE, CHECKPOINT_STEP_CHECK, 0, 0, "'" TEST_PATH "' is there already. checkpoint_resume() goes on with it, and checkpoint_overwrite() replaces it."};
-static const struct expected_error no_draft = {CHECKPOINT_WRITE_FAILED, CHECKPOINT_STEP_START, 0, EINVAL, "cannot start the '.unfinished' file of '" TEST_PATH "': Invalid argument."};
+static const struct expected_error no_draft = {CHECKPOINT_WRITE_FAILED, CHECKPOINT_STEP_START, 0, EINVAL, "cannot start the '.unfinished' file of '" TEST_PATH "': The path leads to something else than a file."};
 
 /**
  * After how many seconds a call that waits ends the tests.
@@ -241,7 +241,7 @@ static size_t remove_pipe(const char *path) {
  *   How many things were wrong.
  */
 static size_t refuse_other_kind(void) {
-  static const struct expected_error no_file = {CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_OPEN, 0, EINVAL, "cannot open '" TEST_PATH "': Invalid argument."};
+  static const struct expected_error no_file = {CHECKPOINT_READ_FAILED, CHECKPOINT_STEP_OPEN, 0, EINVAL, "cannot open '" TEST_PATH "': The path leads to something else than a file."};
   struct checkpoint_error error = test_errors_spoil();
   size_t count = 99;
   size_t wrong_count = checkpoint_count(TEST_PATH, &count, &error) != CHECKPOINT_COUNT_FAILED || count != SIZE_MAX;
