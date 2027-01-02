@@ -21,8 +21,8 @@
 
 #include <errno.h>
 #include <stddef.h>
-#include <stdio.h>
 #include <file.h>
+#include <str_rule_exceptions.h>
 #include "../include/checkpoint_run.h"
 #include "error.h"
 #include "open_run.h"
@@ -166,7 +166,7 @@ static enum checkpoint_status close_incomplete_file(struct checkpoint *checkpoin
     return status;
   }
   char reason[CHECKPOINT_REASON_SIZE];
-  (void)snprintf(reason, sizeof(reason), "with %zu of its %zu parts missing", missing_count, checkpoint->part_count); // It fits.
+  str_format_text(reason, sizeof(reason), "with %zu of its %zu parts missing", missing_count, checkpoint->part_count);
   return checkpoint_internal_refuse(error, CHECKPOINT_INCOMPLETE, CHECKPOINT_STEP_FINISH, reason);
 }
 

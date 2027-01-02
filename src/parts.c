@@ -25,6 +25,7 @@
 #include <csv.h>
 #include <file_status_codes.h>
 #include <str_number.h>
+#include <str_rule_exceptions.h>
 #include "error.h"
 #include "parts.h"
 
@@ -104,7 +105,7 @@ enum checkpoint_status checkpoint_internal_read_part(const struct checkpoint_lin
   }
   if (csv_status != CSV_OK) {
     char reason[CHECKPOINT_REASON_SIZE];
-    (void)snprintf(reason, sizeof(reason), UNREADABLE "%s", csv_error.reason); // It fits.
+    str_format_text(reason, sizeof(reason), UNREADABLE "%s", csv_error.reason);
     return checkpoint_internal_refuse_line(error, CHECKPOINT_WRONG_FORM, line->number, reason);
   }
   part_out->number = number;
