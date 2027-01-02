@@ -159,8 +159,8 @@ static void write_place(const char *path, char *place_out) {
 
 /** {@inheritdoc} */
 void checkpoint_error_text(const struct checkpoint_error *error, const char *path, char text_out[static CHECKPOINT_ERROR_TEXT_SIZE]) {
-  text_out[0] = '\0';
   if (error == NULL || error->status == CHECKPOINT_OK) {
+    text_out[0] = '\0';
     return;
   }
   size_t step = (size_t)error->step;
@@ -168,6 +168,8 @@ void checkpoint_error_text(const struct checkpoint_error *error, const char *pat
     str_format_text(text_out, CHECKPOINT_ERROR_TEXT_SIZE, "%s.", error->reason);
     return;
   }
+
+  // The path may stand in the memory of the sentence, so it is read before anything is written.
   char place[PLACE_SIZE];
   write_place(path, place);
   char line[LINE_SIZE] = "";

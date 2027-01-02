@@ -132,6 +132,28 @@ static const struct error_sentence errors[] = {
   {"a step below the first one", {CHECKPOINT_READ_FAILED, (enum checkpoint_step)-1, 0, 5, "Input/output error"}, RUN_PATH, "Input/output error."},
 };
 
+/**
+ * Write a sentence into the memory of its path.
+ *
+ * @param size_t path_start
+ *   Where the path begins in the block.
+ * @param size_t text_start
+ *   Where the sentence begins in it.
+ * @param const char *name
+ *   What the test is for.
+ *
+ * @return size_t
+ *   The number of failures.
+ */
+static size_t check_shared_path(size_t path_start, size_t text_start, const char *name) {
+  const struct checkpoint_error error = {CHECKPOINT_WRONG_FORM, CHECKPOINT_STEP_GO_ON, 5, 0, "has a part for the second time"};
+  char block[CHECKPOINT_ERROR_TEXT_SIZE + sizeof(RUN_PATH)];
+  memset(block, 'x', sizeof(block));
+  memcpy(&block[path_start], RUN_PATH, sizeof(RUN_PATH));
+  checkpoint_error_text(&error, &block[path_start], &block[text_start]);
+  return unit_test_text(name, &block[text_start], "cannot go on with '" RUN_PATH "': its line 5 has a part for the second time.");
+}
+
 /** {@inheritdoc} */
 size_t run_error_unit_tests(void) {
   size_t failure_count = 0;
@@ -144,6 +166,9 @@ size_t run_error_unit_tests(void) {
     bool is_right = test_errors_has(&errors[i].error, errors[i].path, &expected);
     failure_count += unit_test_report("checkpoint_error_text()", errors[i].name, is_right);
   }
+  failure_count += check_shared_path(0, 0, "a sentence in the place of its path");
+  failure_count += check_shared_path(0, 4, "a sentence that begins inside of its path");
+  failure_count += check_shared_path(4, 0, "a sentence that begins before its path");
   char text[CHECKPOINT_ERROR_TEXT_SIZE];
   memset(text, 0xFF, sizeof(text));
   checkpoint_error_text(NULL, RUN_PATH, text);
