@@ -2,9 +2,9 @@
 libnum v2.2.0 public
 libutf8 v1.1.1 public
 liballocator v4.2.2 public
-libstr v6.6.0 public
-libstatemachine v3.0.0 public
-libfile v4.4.0 public
+libstr v6.7.0 public
+libstatemachine v3.0.1 public
+libfile v4.4.1 public
 libcsv v5.1.1 public
 libprng v4.1.0 public tests
 libtest v4.0.2 public tests

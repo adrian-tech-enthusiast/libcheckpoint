@@ -79,8 +79,8 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 | Library | Version | What it does here |
 |---|---|---|
 | [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.2](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.2) or later | gives the memory, and lets your program replace where it comes from |
-| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [6.6.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v6.6.0) or later | reads and writes the number of a part, puts the first lines together, and shortens a text for a sentence |
-| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [4.4.0](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v4.4.0) or later | gives a new file its name when it is complete, and opens, locks, reads, cuts, closes and deletes it |
+| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [6.7.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v6.7.0) or later | reads and writes the number of a part, puts the first lines together, and shortens a text for a sentence |
+| [libfile](https://github.com/adrian-tech-enthusiast/libfile#installation) | [4.4.1](https://github.com/adrian-tech-enthusiast/libfile/releases/tag/v4.4.1) or later | gives a new file its name when it is complete, and opens, locks, reads, cuts, closes and deletes it |
 | [libcsv](https://github.com/adrian-tech-enthusiast/libcsv#installation) | [5.1.1](https://github.com/adrian-tech-enthusiast/libcsv/releases/tag/v5.1.1) or later | writes and reads the cells of a part |
 
 The build also needs these three. `.github/build.sh` fetches them. A program that uses libcheckpoint
@@ -90,7 +90,7 @@ doesn't need them:
 |---|---|---|
 | [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.0) or later | is only a header, and the libraries above need it |
 | [libutf8](https://github.com/adrian-tech-enthusiast/libutf8#installation) | [1.1.1](https://github.com/adrian-tech-enthusiast/libutf8/releases/tag/v1.1.1) or later | is only a header, and finds where the shown end of a long path begins |
-| [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [3.0.0](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v3.0.0) or later | is compiled into libcsv, which reads its text with it |
+| [libstatemachine](https://github.com/adrian-tech-enthusiast/libstatemachine#installation) | [3.0.1](https://github.com/adrian-tech-enthusiast/libstatemachine/releases/tag/v3.0.1) or later | is compiled into libcsv, which reads its text with it |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest) and
 [libprng](https://github.com/adrian-tech-enthusiast/libprng), and `.github/build.sh` fetches them.
@@ -99,12 +99,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libcheckpoint/releases).
-Install the libraries above first. These commands then install version 4.1.0:
+Install the libraries above first. These commands then install version 4.1.1:
 
 1. Download the library and its headers:
 
    ```bash
-   VERSION=v4.1.0
+   VERSION=v4.1.1
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libcheckpoint/releases/download/$VERSION/libcheckpoint.so.4 -o /usr/local/lib/libcheckpoint.so.4
    sudo ln -sf libcheckpoint.so.4 /usr/local/lib/libcheckpoint.so
    for header in checkpoint checkpoint_parts checkpoint_run checkpoint_status_codes; do
